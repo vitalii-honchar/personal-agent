@@ -5,18 +5,37 @@ from sqlite3 import LEGACY_TRANSACTION_CONTROL
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Column, Index, MetaData, Table, Text, event
+from sqlalchemy import Column, ForeignKey, Index, MetaData, Table, Text, event
 from sqlalchemy.engine import URL, Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import AsyncAdaptedQueuePool
 
 metadata = MetaData()
 
+conversations = Table(
+    "conversations",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("started_at", Text, nullable=False),
+    Column("ended_at", Text),
+)
+Index(
+    "conversations_active_idx",
+    conversations.c.ended_at.is_(None),
+    unique=True,
+    sqlite_where=conversations.c.ended_at.is_(None),
+)
+
 messages = Table(
     "messages",
     metadata,
     Column("id", Text, primary_key=True),
-    Column("conversation_id", Text, nullable=False),
+    Column(
+        "conversation_id",
+        Text,
+        ForeignKey("conversations.id", name="messages_conversation_id_fk"),
+        nullable=False,
+    ),
     Column("data", Text, nullable=False),
 )
 Index("messages_conversation_id_id_idx", messages.c.conversation_id, messages.c.id)
