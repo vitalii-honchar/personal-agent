@@ -1,9 +1,13 @@
+
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message
 from personal_agent.domain import Message as DomainMessage
 from personal_agent.db.message_repository import MessageRepository
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
+import logging
+
+logger = logging.getLogger(__name__)
 
 dispatcher = Dispatcher()
 
@@ -16,6 +20,11 @@ async def chat(
     telegram_allowed_chat_id: str
 ) -> None:
     chat_id = str(message.chat.id)
+    logger.info("Handle message: chat_id = %s, message = %s", chat_id, text)
+    if chat_id != telegram_allowed_chat_id:
+        logger.warning("Access denied: chat_id = %s", chat_id)
+        await message.answer("Access denied")
+        return
     messages = await message_repository.find_by_conversation_id(chat_id)
     old_messages = [to_model_message(msg) for msg in messages]
     result = await orchestrator.run(text, message_history=old_messages)
