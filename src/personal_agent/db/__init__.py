@@ -21,6 +21,13 @@ messages = Table(
 )
 Index("messages_conversation_id_id_idx", messages.c.conversation_id, messages.c.id)
 
+agents = Table(
+    "agents",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("data", Text, nullable=False),
+)
+
 
 @asynccontextmanager
 async def init_db(path: str | Path) -> AsyncGenerator[AsyncEngine]:

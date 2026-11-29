@@ -5,6 +5,7 @@ from aiogram import Bot
 
 from personal_agent.agent.orchestrator_agent import orchestrator_agent
 from personal_agent.db import init_db
+from personal_agent.db.agent_repository import AgentRepository
 from personal_agent.db.message_repository import MessageRepository
 from personal_agent.settings import Settings
 from personal_agent.telegram_bot import run_telegram_bot
@@ -22,6 +23,7 @@ async def run(settings: Settings) -> None:
         await run_telegram_bot(
             bot,
             MessageRepository(engine),
+            AgentRepository(engine),
             orchestrator_agent,
             settings.telegram_allowed_chat_id,
         )
