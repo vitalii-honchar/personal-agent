@@ -1,0 +1,39 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Build and packaging output
+build/
+dist/
+wheels/
+*.egg-info/
+
+# Virtual environments
+.venv/
+venv/
+
+# Test, coverage, lint, and type-checking output
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.ruff_cache/
+.mypy_cache/
+.pyre/
+.pytype/
+
+# Local environment files and secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+# Local SQLite database
+personal-agent.sqlite3*
+
+# macOS metadata
+.DS_Store
