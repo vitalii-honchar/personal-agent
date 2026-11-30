@@ -14,6 +14,7 @@ dependencies = [
     "asyncio>=4.0.0",
     "pydantic>=2.14.4",
     "pydantic-ai>=2.77.0",
+    "pydantic-ai-harness>=0.77.0",
     "pydantic-settings>=2.16.3",
     "python-dotenv>=1.2.4",
     "sqlalchemy[asyncio]>=2.0",

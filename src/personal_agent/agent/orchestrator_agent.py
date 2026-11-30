@@ -4,8 +4,9 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic_ai import Agent, AgentRetries, AgentSpec, RunContext
-from pydantic_ai.capabilities import Caching
+from pydantic_ai.capabilities import Caching, LocalWorkspace
 from pydantic_ai.exceptions import ToolFailed
+from pydantic_ai_harness import Coder, Shell
 
 from personal_agent.db.agent_repository import AgentRepository
 from personal_agent.domain import Agent as DomainAgent
@@ -138,11 +139,14 @@ async def execute_agent(
         Prompt with Sub-Agent execution result.
     """
     logger.info("Execute agent: id = %s, parameters = %s", id, parameters)
-    
+
     sub_agent = await ctx.deps.agent_repository.get(id)
     if sub_agent is None:
         raise ToolFailed(f"Sub-agent {id} was not found.")
 
-    agent = Agent.from_spec(AgentSpec.model_validate(sub_agent.data))
+    agent = Agent.from_spec(
+        AgentSpec.model_validate(sub_agent.data),
+        capabilities=[LocalWorkspace("."), Shell()],
+    )
     result = await agent.run(parameters)
     return result.output
