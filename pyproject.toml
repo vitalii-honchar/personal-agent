@@ -12,6 +12,7 @@ dependencies = [
     "aiosqlite",
     "alembic>=1.16",
     "asyncio>=4.0.0",
+    "openai>=3.60.0",
     "pydantic>=2.14.4",
     "pydantic-ai>=2.77.0",
     "pydantic-ai-harness>=0.77.0",
