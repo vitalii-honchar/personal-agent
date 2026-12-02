@@ -6,9 +6,10 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from personal_agent.db import agents
-from personal_agent.domain.agent import Agent, AgentSpec
+from personal_agent.domain.agent import Agent, AgentSpec, SubagentToolSpec
 
 agent_spec_adapter = TypeAdapter(AgentSpec)
+subagent_tools_adapter = TypeAdapter(list[SubagentToolSpec])
 
 
 class AgentRepository:
@@ -28,16 +29,23 @@ class AgentRepository:
             await connection.execute(statement)
 
     async def update_configuration(
-        self, id: UUID, instructions: str, model: str
+        self,
+        id: UUID,
+        instructions: str,
+        model: str,
+        *,
+        tools: list[SubagentToolSpec] | None = None,
     ) -> bool:
+        data = func.json_set(
+            agents.c.data, "$.instructions", instructions, "$.model", model
+        )
+        if tools is not None:
+            tools_json = subagent_tools_adapter.dump_json(tools).decode("utf-8")
+            data = func.json_set(data, "$.tools", func.json(tools_json))
         statement = (
             update(agents)
             .where(agents.c.id == str(id))
-            .values(
-                data=func.json_set(
-                    agents.c.data, "$.instructions", instructions, "$.model", model
-                )
-            )
+            .values(data=data)
             .returning(agents.c.id)
         )
         async with self._engine.begin() as connection:
