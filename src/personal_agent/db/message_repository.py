@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -28,6 +29,9 @@ class MessageRepository:
                         "id": str(message.id),
                         "conversation_id": str(message.conversation_id),
                         "payload": json.dumps(message.payload),
+                        "created_at": message.created_at.astimezone(UTC).isoformat(
+                            timespec="microseconds"
+                        ),
                     }
                     for message in new_messages
                 ],
@@ -36,7 +40,7 @@ class MessageRepository:
     async def find_by_conversation_id(self, conversation_id: UUID) -> list[Message]:
         messages = db.messages
         statement = (
-            select(messages.c.id, messages.c.payload)
+            select(messages.c.id, messages.c.payload, messages.c.created_at)
             .where(messages.c.conversation_id == str(conversation_id))
             .order_by(messages.c.id)
         )
@@ -47,6 +51,7 @@ class MessageRepository:
                     id=UUID(message_id),
                     conversation_id=conversation_id,
                     payload=json.loads(payload),
+                    created_at=datetime.fromisoformat(created_at),
                 )
-                for message_id, payload in rows
+                for message_id, payload, created_at in rows
             ]

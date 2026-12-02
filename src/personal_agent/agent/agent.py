@@ -3,7 +3,7 @@ import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
 from inspect import Parameter, iscoroutinefunction, signature
-from typing import Any, Callable, Concatenate, Protocol, cast, get_type_hints
+from typing import Any, Callable, Concatenate, Protocol, cast, get_type_hints, overload
 from uuid import UUID
 
 from docstring_parser import parse
@@ -13,9 +13,6 @@ from openai.types.responses import (
     ParsedResponse,
     ResponseFunctionToolCall,
     ResponseInputItemParam,
-)
-from openai.types.responses.response_create_params import (
-    ResponseCreateParamsNonStreaming,
 )
 from openai.types.responses.response_input_param import FunctionCallOutput
 from pydantic import (
@@ -27,6 +24,7 @@ from pydantic import (
     create_model,
 )
 
+from personal_agent.domain.agent import ToolSpec
 from personal_agent.domain.conversation import Message
 
 logger = logging.getLogger(__name__)
@@ -52,24 +50,19 @@ class RunContext[DepsT]:
     conversation_id: UUID
 
 
-@dataclass
-class ToolSpec:
-    name: str
-    description: str
-    parameters: type[ToolParameters]
-
-    def to_openai(self) -> FunctionToolParam:
-        return {
-            "type": "function",
-            "name": self.name,
-            "description": self.description,
-            "parameters": _strict_json_schema(self.parameters),
-            "strict": True,
-        }
+def _function_tool_param(spec: ToolSpec) -> FunctionToolParam:
+    return {
+        "type": "function",
+        "name": spec.name,
+        "description": spec.description,
+        "parameters": spec.parameters,
+        "strict": True,
+    }
 
 
 class Tool[DepsT](Protocol):
-    spec: ToolSpec
+    @property
+    def spec(self) -> ToolSpec: ...
 
     async def execute(self, ctx: RunContext[DepsT], args: str) -> str: ...
 
@@ -78,33 +71,46 @@ class Tool[DepsT](Protocol):
 class FunctionTool[DepsT]:
     spec: ToolSpec
     function: Callable[..., Any]
+    parameters: type[ToolParameters]
+    takes_context: bool
 
     async def execute(self, ctx: RunContext[DepsT], args: str) -> str:
-        model = self.spec.parameters
+        model = self.parameters
         try:
             validated = model.model_validate_json(args)
         except ValidationError as err:
             raise ToolFailed(f"Invalid arguments for {self.spec.name}: {err}") from err
         # Keep validated Python objects intact rather than dumping nested models.
         kwargs = {name: getattr(validated, name) for name in model.model_fields}
+        if self.takes_context:
+            kwargs["ctx"] = ctx
 
         if iscoroutinefunction(self.function):
-            result = await self.function(ctx=ctx, **kwargs)
+            result = await self.function(**kwargs)
         else:
-            result = await asyncio.to_thread(self.function, ctx=ctx, **kwargs)
+            result = await asyncio.to_thread(self.function, **kwargs)
 
         return json_adapter.dump_json(result).decode("utf-8")
 
 
+@overload
 def tool[DepsT, **Params](
     fn: Callable[Concatenate[RunContext[DepsT], Params], Any],
-) -> FunctionTool[DepsT]:
+) -> FunctionTool[DepsT]: ...
+
+
+@overload
+def tool(fn: Callable[..., Any]) -> FunctionTool[Any]: ...
+
+
+def tool(fn: Callable[..., Any]) -> FunctionTool[Any]:
     doc = parse(fn.__doc__ or "")
     descriptions = {p.arg_name: p.description for p in doc.params}
     hints = get_type_hints(fn, include_extras=True)
+    signature_parameters = signature(fn).parameters
     fields: dict[str, Any] = {}
 
-    for name, param in signature(fn).parameters.items():
+    for name, param in signature_parameters.items():
         if param.kind not in (Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY):
             raise TypeError(f"{fn.__name__}: {name} must accept a keyword argument")
         if name == "ctx":
@@ -118,8 +124,12 @@ def tool[DepsT, **Params](
 
     parameters = create_model(f"{fn.__name__}Args", __base__=ToolParameters, **fields)
     return FunctionTool(
-        spec=ToolSpec(fn.__name__, doc.short_description or "", parameters),
+        spec=ToolSpec(
+            fn.__name__, doc.short_description or "", _strict_json_schema(parameters)
+        ),
         function=fn,
+        parameters=parameters,
+        takes_context="ctx" in signature_parameters,
     )
 
 
@@ -169,30 +179,15 @@ class Agent[DepsT, OutputT: BaseModel]:
         context = RunContext(conversation_id=conversation_id, deps=self.deps)
         for _ in range(self.max_recursion):
             response = await self.client.responses.parse(
-                model=self.model, 
+                model=self.model,
                 instructions=self.instructions,
                 input=inputs,
-                tools=[tool.spec.to_openai() for tool in self.tools],
+                tools=[_function_tool_param(tool.spec) for tool in self.tools],
                 text_format=self.output_type,
-                store=False
+                store=False,
             )
-      
-            # Keep SDK parsing metadata out of the items we replay to the API.
-            items = [
-                cast(
-                    ResponseInputItemParam,
-                    item.model_dump(
-                        mode="json",
-                        by_alias=True,
-                        exclude_unset=True,
-                        exclude={
-                            "parsed_arguments": True,
-                            "content": {"__all__": {"parsed"}},
-                        },
-                    ),
-                )
-                for item in response.output
-            ]
+            items = self._get_output(response)
+
             new_outputs.extend(items)
             inputs.extend(items)
 
@@ -215,7 +210,6 @@ class Agent[DepsT, OutputT: BaseModel]:
         ]
         return AgentResult(messages=messages, output=output)
 
-   
     async def execute_tools(
         self, context: RunContext[DepsT], calls: Iterable[ResponseFunctionToolCall]
     ) -> list[ToolResult]:
@@ -226,11 +220,38 @@ class Agent[DepsT, OutputT: BaseModel]:
     async def execute_tool(
         self, context: RunContext[DepsT], call: ResponseFunctionToolCall
     ) -> ToolResult:
+        logger.info(
+            "Trying to execute a tool: tool = %s, args = %s", call.name, call.arguments
+        )
         for tool in self.tools:
             if tool.spec.name == call.name:
                 try:
+                    logger.info(
+                        "Execute tool: tool = %s, args = %s",
+                        tool.spec.name,
+                        call.arguments,
+                    )
                     result = await tool.execute(context, call.arguments)
                     return ToolResult(call_id=call.call_id, output=result)
                 except ToolFailed as err:
                     return ToolResult(call_id=call.call_id, output=str(err))
         return ToolResult(call_id=call.call_id, output=f"Unsupported tool: {call.name}")
+
+    def _get_output(
+        self, response: ParsedResponse[OutputT]
+    ) -> list[ResponseInputItemParam]:
+        return [
+            cast(
+                ResponseInputItemParam,
+                item.model_dump(
+                    mode="json",
+                    by_alias=True,
+                    exclude_unset=True,
+                    exclude={
+                        "parsed_arguments": True,
+                        "content": {"__all__": {"parsed"}},
+                    },
+                ),
+            )
+            for item in response.output
+        ]

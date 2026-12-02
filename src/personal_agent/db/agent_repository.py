@@ -1,12 +1,14 @@
-import json
 from uuid import UUID
 
-from sqlalchemy import select
+from pydantic import TypeAdapter
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from personal_agent.db import agents
-from personal_agent.domain.agent import Agent
+from personal_agent.domain.agent import Agent, AgentSpec
+
+agent_spec_adapter = TypeAdapter(AgentSpec)
 
 
 class AgentRepository:
@@ -14,7 +16,10 @@ class AgentRepository:
         self._engine = engine
 
     async def save(self, agent: Agent) -> None:
-        statement = insert(agents).values(id=str(agent.id), data=json.dumps(agent.data))
+        statement = insert(agents).values(
+            id=str(agent.id),
+            data=agent_spec_adapter.dump_json(agent.data).decode("utf-8"),
+        )
         statement = statement.on_conflict_do_update(
             index_elements=[agents.c.id],
             set_={"data": statement.excluded.data},
@@ -22,12 +27,30 @@ class AgentRepository:
         async with self._engine.begin() as connection:
             await connection.execute(statement)
 
+    async def update_configuration(
+        self, id: UUID, instructions: str, model: str
+    ) -> bool:
+        statement = (
+            update(agents)
+            .where(agents.c.id == str(id))
+            .values(
+                data=func.json_set(
+                    agents.c.data, "$.instructions", instructions, "$.model", model
+                )
+            )
+            .returning(agents.c.id)
+        )
+        async with self._engine.begin() as connection:
+            return (
+                await connection.execute(statement)
+            ).scalar_one_or_none() is not None
+
     async def find_all(self) -> list[Agent]:
         statement = select(agents.c.id, agents.c.data).order_by(agents.c.id)
         async with self._engine.connect() as connection:
             rows = await connection.execute(statement)
             return [
-                Agent(id=UUID(agent_id), data=json.loads(data))
+                Agent(id=UUID(agent_id), data=agent_spec_adapter.validate_json(data))
                 for agent_id, data in rows
             ]
 
@@ -38,4 +61,4 @@ class AgentRepository:
             if row is None:
                 return None
             agent_id, data = row
-            return Agent(id=UUID(agent_id), data=json.loads(data))
+            return Agent(id=UUID(agent_id), data=agent_spec_adapter.validate_json(data))

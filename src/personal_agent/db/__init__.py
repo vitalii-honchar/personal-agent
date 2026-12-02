@@ -37,8 +37,10 @@ messages = Table(
         nullable=False,
     ),
     Column("payload", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
 )
 Index("messages_conversation_id_id_idx", messages.c.conversation_id, messages.c.id)
+Index("messages_created_at_idx", messages.c.created_at.asc())
 
 agents = Table(
     "agents",

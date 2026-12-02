@@ -33,10 +33,12 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("payload", sa.Text(), nullable=False),
+        sa.Column("created_at", sa.Text(), nullable=False),
     )
     op.create_index(
         "messages_conversation_id_id_idx", "messages", ["conversation_id", "id"]
     )
+    op.create_index("messages_created_at_idx", "messages", ["created_at"])
     op.create_table(
         "agents",
         sa.Column("id", sa.Text(), primary_key=True),
