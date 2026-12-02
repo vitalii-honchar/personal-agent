@@ -1,154 +1,139 @@
-import logging
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
 from openai import AsyncOpenAI
+from pydantic import BaseModel
 
 from personal_agent.db.agent_repository import AgentRepository
 from personal_agent.domain.agent import Agent as DomainAgent
+from personal_agent.domain.conversation import Message
 
 from .agent import Agent, RunContext, ToolFailed, tool
 
-logger = logging.getLogger(__name__)
+ORCHESTRATOR_MODEL = "gpt-6.2-sol"
+ORCHESTRATOR_INSTRUCTIONS = """You are a personal assistant who helps the user achieve their goals.
+- Delegate tasks to suitable sub-agents when helpful.
+- Create or update sub-agents when needed. Wait for a tool result before making another call that depends on it."""
 
-ORCHESTRATOR_INSTRUCTIONS = """You are personal assistent who should help user achieve his goals.
-- You work as a manager who orchestrates user requests and delegates them to the right executor.
-- Create and execute sub-agents to delegate request processing."""
+type SubagentModel = Literal[
+    "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"
+]
 
 
 @dataclass
 class OrchestratorDeps:
     agent_repository: AgentRepository
+    client: AsyncOpenAI
+
+
+class TextReply(BaseModel):
+    text: str
 
 
 def create_orchestrator_agent(
     client: AsyncOpenAI, agent_repository: AgentRepository
-) -> Agent:
+) -> Agent[OrchestratorDeps, TextReply]:
     return Agent(
         client=client,
+        model=ORCHESTRATOR_MODEL,
         instructions=ORCHESTRATOR_INSTRUCTIONS,
-        tools=[get_subagents],
-        deps=OrchestratorDeps(
-            agent_repository=agent_repository,
-        ),
+        tools=[
+            get_subagents,
+            get_subagent,
+            create_subagent,
+            update_subagent,
+            execute_agent,
+        ],
+        deps=OrchestratorDeps(agent_repository=agent_repository, client=client),
+        output_type=TextReply,
     )
+
+
+async def _load_subagent(repository: AgentRepository, id: UUID) -> DomainAgent:
+    subagent = await repository.get(id)
+    if subagent is None:
+        raise ToolFailed(f"Sub-agent {id} was not found.")
+    return subagent
 
 
 @tool
 async def get_subagents(ctx: RunContext[OrchestratorDeps]) -> list[DomainAgent]:
-    """Get available Sub-Agents.
-
-    Args:
-        ctx: The context.
-
-    Returns:
-        List of Sub-Agents.
-    """
+    """List available sub-agents."""
     return await ctx.deps.agent_repository.find_all()
 
 
 @tool
 async def get_subagent(ctx: RunContext[OrchestratorDeps], id: UUID) -> DomainAgent:
-    """Get Sub-Agent by id.
+    """Get a sub-agent's configuration.
 
     Args:
-        ctx: The context.
-        id: Sub-Agent id.
-
-    Returns:
-        Sub-Agent spec.
+        id: Sub-agent ID.
     """
-    sub_agent = await ctx.deps.agent_repository.get(id)
-    if sub_agent is None:
-        raise ToolFailed(f"Sub-agent {id} was not found.")
-
-    return sub_agent
+    return await _load_subagent(ctx.deps.agent_repository, id)
 
 
-# @tool
-# async def create_subagent(
-#     ctx: RunContext[OrchestratorDeps],
-#     system_prompt: str,
-#     model: Literal["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"],
-# ) -> dict[str, UUID]:
-#     """Create Sub-Agent
-#
-#     Args:
-#         ctx: The context.
-#         system_prompt: Sub-Agent system prompt.
-#         model: OpenAI model ID. Use Sol for general work, Astra for complex reasoning,
-#             Terra for visual work, or Luna for simple, focused tasks.
-#
-#     Returns:
-#         Id of created Sub-Agent.
-#     """
-#     sub_agent_spec = AgentSpec(
-#         model=f"openai:{model}",
-#         instructions=(system_prompt),
-#         retries=3,
-#     )
-#     sub_agent = DomainAgent(data=sub_agent_spec.model_dump())
-#     await ctx.deps.agent_repository.save(sub_agent)
-#     return {"sub_agent_id": sub_agent.id}
+@tool
+async def create_subagent(
+    ctx: RunContext[OrchestratorDeps], system_prompt: str, model: SubagentModel
+) -> dict[str, UUID]:
+    """Create a sub-agent.
+
+    Args:
+        system_prompt: Instructions for the sub-agent.
+        model: Use Sol for general work, Astra for complex reasoning, Terra for visual work,
+            or Luna for simple tasks.
+    """
+    subagent = DomainAgent(data={"instructions": system_prompt, "model": model})
+    await ctx.deps.agent_repository.save(subagent)
+    return {"sub_agent_id": subagent.id}
 
 
-# @tool
-# async def update_subagent(
-#     ctx: RunContext[OrchestratorDeps],
-#     id: UUID,
-#     system_prompt: str,
-#     model: Literal["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"],
-# ) -> dict[str, UUID]:
-#     """Update Sub-Agent
-#
-#     Args:
-#         ctx: The context.
-#         id: Id of Sub-Agent to update.
-#         system_prompt: Sub-Agent system prompt.
-#         model: OpenAI model ID. Use Sol for general work, Astra for complex reasoning,
-#             Terra for visual work, or Luna for simple, focused tasks.
-#
-#     Returns:
-#         Id of updated Sub-Agent.
-#     """
-#     sub_agent = await ctx.deps.agent_repository.get(id)
-#     if sub_agent is None:
-#         raise ToolFailed(f"Sub-agent {id} was not found.")
-#
-#     sub_agent_spec = AgentSpec(
-#         model=f"openai:{model}",
-#         instructions=(system_prompt),
-#         retries=3,
-#     )
-#     sub_agent.data = sub_agent_spec.model_dump()
-#     await ctx.deps.agent_repository.save(sub_agent)
-#     return {"sub_agent_id": sub_agent.id}
+@tool
+async def update_subagent(
+    ctx: RunContext[OrchestratorDeps],
+    id: UUID,
+    system_prompt: str,
+    model: SubagentModel,
+) -> dict[str, UUID]:
+    """Update an existing sub-agent's instructions and model.
+
+    Args:
+        id: Sub-agent ID.
+        system_prompt: New instructions for the sub-agent.
+        model: OpenAI model ID.
+    """
+    repository = ctx.deps.agent_repository
+    subagent = await _load_subagent(repository, id)
+    subagent.data = {"instructions": system_prompt, "model": model}
+    await repository.save(subagent)
+    return {"sub_agent_id": subagent.id}
 
 
-# @tool
-# async def execute_agent(
-#     ctx: RunContext[OrchestratorDeps], id: UUID, parameters: str
-# ) -> str:
-#     """Execute Sub-Agent
-#
-#     Args:
-#         ctx: The context.
-#         id: Id of Sub-Agent to execute.
-#         parameters: Prompt which contains parameters for Sub-Agent.
-#
-#     Returns:
-#         Prompt with Sub-Agent execution result.
-#     """
-#     logger.info("Execute agent: id = %s, parameters = %s", id, parameters)
-#
-#     sub_agent = await ctx.deps.agent_repository.get(id)
-#     if sub_agent is None:
-#         raise ToolFailed(f"Sub-agent {id} was not found.")
-#
-#     agent = Agent.from_spec(
-#         AgentSpec.model_validate(sub_agent.data),
-#         capabilities=[LocalWorkspace("."), Shell()],
-#     )
-#     result = await agent.run(parameters)
-#     return result.output
+@tool
+async def execute_agent(
+    ctx: RunContext[OrchestratorDeps], id: UUID, parameters: str
+) -> str:
+    """Run a sub-agent on a self-contained task and return its reply.
+
+    Args:
+        id: Sub-agent ID.
+        parameters: Task prompt with the context needed to complete it.
+    """
+    subagent = await _load_subagent(ctx.deps.agent_repository, id)
+    agent = Agent(
+        client=ctx.deps.client,
+        model=subagent.data["model"],
+        instructions=subagent.data["instructions"],
+        tools=[],
+        deps=None,
+        output_type=TextReply,
+    )
+    prompt = Message(
+        conversation_id=ctx.conversation_id,
+        payload={"role": "user", "content": parameters},
+    )
+    result = await agent.execute(ctx.conversation_id, [prompt])
+    if not result.output.text:
+        raise ToolFailed(f"Sub-agent {id} returned no reply text.")
+    return result.output.text

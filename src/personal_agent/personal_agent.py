@@ -25,12 +25,13 @@ async def run(settings: Settings) -> None:
             api_key=settings.openai_api_key.get_secret_value()
         ) as client:
             bot = Bot(token=settings.telegram_bot_token.get_secret_value())
-            orchestrator_agent = create_orchestrator_agent(client)
+            orchestrator_agent = create_orchestrator_agent(
+                client, AgentRepository(engine)
+            )
             await run_telegram_bot(
                 bot,
                 MessageRepository(engine),
                 ConversationRepository(engine),
-                AgentRepository(engine),
                 orchestrator_agent,
                 settings.telegram_allowed_chat_id,
             )

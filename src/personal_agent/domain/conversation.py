@@ -1,9 +1,9 @@
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import StrEnum, auto
-from typing import Any
 from uuid import UUID, uuid7
+
 from openai.types.responses.response_input_param import ResponseInputItemParam
+
 
 @dataclass
 class Message:

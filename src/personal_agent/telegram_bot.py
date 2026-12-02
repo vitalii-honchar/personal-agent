@@ -1,17 +1,14 @@
-
-from uuid import UUID
+import logging
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import InputRichMessage, Message
-from personal_agent.agent.orchestrator_agent import OrchestratorDeps
-from personal_agent.db.agent_repository import AgentRepository
+
+from personal_agent.agent.agent import Agent
+from personal_agent.agent.orchestrator_agent import OrchestratorDeps, TextReply
 from personal_agent.db.conversation_repository import ConversationRepository
-from personal_agent.domain import Message as DomainMessage
 from personal_agent.db.message_repository import MessageRepository
-from pydantic_ai import Agent
-from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
-import logging
+from personal_agent.domain.conversation import Message as DomainMessage
 
 logger = logging.getLogger(__name__)
 
@@ -43,59 +40,42 @@ async def new_conversation(
 async def chat(
     message: Message,
     text: str,
-    orchestrator: Agent,
+    orchestrator: Agent[OrchestratorDeps, TextReply],
     message_repository: MessageRepository,
     conversation_repository: ConversationRepository,
-    agent_repository: AgentRepository,
-    telegram_allowed_chat_id: str
+    telegram_allowed_chat_id: str,
 ) -> None:
     chat_id = str(message.chat.id)
-    logger.info("Handle message: chat_id = %s, message = %s", chat_id, text)
     if not await _is_allowed(message, telegram_allowed_chat_id):
         return
     conversation = await conversation_repository.get_or_create_active()
-    messages = await message_repository.find_by_conversation_id(conversation.id)
-    old_messages = [to_model_message(msg) for msg in messages]
-    result = await orchestrator.run(
-        text,
-        message_history=old_messages,
-        deps=OrchestratorDeps(agent_repository)
+    history = await message_repository.find_by_conversation_id(conversation.id)
+    user_message = DomainMessage(
+        conversation_id=conversation.id, payload={"role": "user", "content": text}
     )
+    result = await orchestrator.execute(conversation.id, [*history, user_message])
+    await message_repository.save_all([user_message, *result.messages])
+    if result.output.text:
+        await message.answer_rich(InputRichMessage(markdown=result.output.text))
+    else:
+        logger.warning("Agent returned no reply text for chat_id=%s", chat_id)
+        await message.answer("I couldn't generate a reply.")
 
-    new_messages = [
-        to_domain_message(conversation.id, msg) for msg in result.new_messages()
-    ]
-
-    for msg in new_messages:
-        await message_repository.save(msg)
-
-    logger.info("Response: chat_id = %s, output = %s", chat_id, result.output)
-    await message.answer_rich(InputRichMessage(markdown=result.output))
-
-
-def to_model_message(message: DomainMessage) -> ModelMessage:
-    return ModelMessagesTypeAdapter.validate_python([message.data])[0]
-
-
-def to_domain_message(conversation_id: UUID, message: ModelMessage) -> DomainMessage:
-    data = ModelMessagesTypeAdapter.dump_python([message], mode="json")[0]
-    return DomainMessage(conversation_id=conversation_id, data=data)
 
 async def run_telegram_bot(
     bot: Bot,
     message_repository: MessageRepository,
     conversation_repository: ConversationRepository,
-    agent_repository: AgentRepository,
-    orchestrator: Agent[OrchestratorDeps],
-    telegram_allowed_chat_id: str
+    orchestrator: Agent[OrchestratorDeps, TextReply],
+    telegram_allowed_chat_id: str,
 ) -> None:
     async with bot.context() as bot:
         await dispatcher.start_polling(
             bot,
             close_bot_session=False,
+            handle_as_tasks=False,
             orchestrator=orchestrator,
             message_repository=message_repository,
             conversation_repository=conversation_repository,
-            agent_repository=agent_repository,
-            telegram_allowed_chat_id=telegram_allowed_chat_id
+            telegram_allowed_chat_id=telegram_allowed_chat_id,
         )

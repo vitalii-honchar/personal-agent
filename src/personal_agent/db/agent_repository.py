@@ -6,7 +6,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from personal_agent.db import agents
-from personal_agent.domain import Agent
+from personal_agent.domain.agent import Agent
 
 
 class AgentRepository:
@@ -26,7 +26,10 @@ class AgentRepository:
         statement = select(agents.c.id, agents.c.data).order_by(agents.c.id)
         async with self._engine.connect() as connection:
             rows = await connection.execute(statement)
-            return [Agent(id=UUID(agent_id), data=json.loads(data)) for agent_id, data in rows]
+            return [
+                Agent(id=UUID(agent_id), data=json.loads(data))
+                for agent_id, data in rows
+            ]
 
     async def get(self, id: UUID) -> Agent | None:
         statement = select(agents.c.id, agents.c.data).where(agents.c.id == str(id))

@@ -36,7 +36,7 @@ messages = Table(
         ForeignKey("conversations.id", name="messages_conversation_id_fk"),
         nullable=False,
     ),
-    Column("data", Text, nullable=False),
+    Column("payload", Text, nullable=False),
 )
 Index("messages_conversation_id_id_idx", messages.c.conversation_id, messages.c.id)
 

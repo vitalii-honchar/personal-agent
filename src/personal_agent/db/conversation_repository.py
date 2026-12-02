@@ -6,7 +6,7 @@ from sqlalchemy.dialects.sqlite import Insert, insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from personal_agent.db import conversations
-from personal_agent.domain import Conversation
+from personal_agent.domain.conversation import Conversation
 
 
 class ConversationRepository:
