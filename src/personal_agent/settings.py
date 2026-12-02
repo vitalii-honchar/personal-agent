@@ -18,3 +18,4 @@ class DatabaseSettings(BaseSettings):
 class Settings(DatabaseSettings):
     telegram_bot_token: SecretStr
     telegram_allowed_chat_id: str
+    openai_api_key: SecretStr

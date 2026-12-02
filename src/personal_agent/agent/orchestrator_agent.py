@@ -3,34 +3,28 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from pydantic_ai import Agent, AgentRetries, AgentSpec, RunContext
-from pydantic_ai.capabilities import Caching, LocalWorkspace
-from pydantic_ai.exceptions import ToolFailed
-from pydantic_ai_harness import Coder, Shell
+from openai import AsyncOpenAI
 
+from personal_agent.agent.tool_executor import ToolExecutor
 from personal_agent.db.agent_repository import AgentRepository
-from personal_agent.domain import Agent as DomainAgent
+
+from .agent import Agent
 
 logger = logging.getLogger(__name__)
 
-
-@dataclass
-class OrchestratorDeps:
-    agent_repository: AgentRepository
-
-
-orchestrator_agent = Agent(
-    "openai:gpt-6.2-sol",
-    output_type=str,
-    instructions=(
-        """You are personal assistent who should help user achieve his goals.
+ORCHESTRATOR_INSTRUCTIONS = """You are personal assistent who should help user achieve his goals.
 - You work as a manager who orchestrates user requests and delegates them to the right executor.
 - Create and execute sub-agents to delegate request processing."""
-    ),
-    deps_type=OrchestratorDeps,
-    retries=AgentRetries(tools=3, output=3),
-    capabilities=[Caching()],
-)
+
+
+def create_orchestrator_agent(
+    client: AsyncOpenAI, tool_executor: ToolExecutor
+) -> Agent:
+    return Agent(
+        client=client,
+        instructions=ORCHESTRATOR_INSTRUCTIONS,
+        tool_executor=tool_executor,
+    )
 
 
 @orchestrator_agent.tool

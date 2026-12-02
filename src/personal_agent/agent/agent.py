@@ -1,19 +1,17 @@
 import asyncio
+import logging
 import os
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
 from openai import AsyncOpenAI, OpenAI
-from openai.types.responses import ResponseOutputItem
+from openai.types.responses import ResponseInputItemParam, ResponseOutputItem
 
+from personal_agent.agent.tool_executor import ToolExecutor, ToolParams, ToolResult
 from personal_agent.domain.conversation import Message
 
-
-class ToolExecutor(Protocol):
-    async def execute(
-        self, name: str, args: str, call_id: str
-    ) -> tuple[str, str]: ...
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -25,43 +23,70 @@ class Agent:
     async def execute(
         self, conversation_id: UUID, history: list[Message]
     ) -> list[Message]:
-        result = []
+        logger.info(
+            "Starting agent run conversation_id=%s history_count=%d",
+            conversation_id,
+            len(history),
+        )
+        new_outputs = []
+        input = [msg.payload for msg in history]
         while True:
-            input = [msg.payload for msg in history]
             response = await self.client.responses.create(
-                instructions=self.instructions, input=input
+                instructions=self.instructions,
+                input=input,  # pyright: ignore[reportArgumentType]
             )
-            result += response.output
+            logger.info(
+                "Received model response conversation_id=%s response_id=%s output_count=%d",
+                conversation_id,
+                response.id,
+                len(response.output),
+            )
+            new_outputs += response.output
+            input += response.output
 
-            tools_to_execute = []
-            for item in response.output:
-                if item.type == "function_call":
-                    item.arguments
-                    tools_to_execute.append(item)
-
-            if len(tools_to_execute) == 0:
+            tool_results = await self.execute_tools(response.output)
+            if len(tool_results) == 0:
                 break
 
-            tool_executions = [
-                self.tool_executor.execute(tool.name, tool.arguments)
-                for tool in tools_to_execute
-            ]
+            logger.info(
+                "Completed tool calls conversation_id=%s response_id=%s tool_count=%d",
+                conversation_id,
+                response.id,
+                len(tool_results),
+            )
+            for tool_result in tool_results:
+                result = tool_result.to_openai()
+                input.append(result)
+                new_outputs.append(result)
 
-        return [Message(conversation_id=conversation_id, payload=res) for res in result]
+        messages = [
+            Message(conversation_id=conversation_id, payload=output)
+            for output in new_outputs
+        ]
+        logger.info(
+            "Finished agent run conversation_id=%s output_count=%d",
+            conversation_id,
+            len(messages),
+        )
+        return messages
 
-    async def execute_tools(self, output: list[ResponseOutputItem]) -> bool:
-        tool_executions: list[asyncio.Task[tuple[str, str]]] = []
+    async def execute_tools(self, output: list[ResponseOutputItem]) -> list[ToolResult]:
+        tool_executions: list[asyncio.Task[ToolResult]] = []
         for item in output:
             if item.type == "function_call":
                 tool_executions.append(
                     asyncio.create_task(
                         self.tool_executor.execute(
-                            item.name, item.arguments, item.call_id
+                            ToolParams(
+                                name=item.name,
+                                args=item.arguments,
+                                call_id=item.call_id,
+                            )
                         )
                     )
                 )
 
         if len(tool_executions) == 0:
-            return False
+            return []
 
-        tool_results = await asyncio.gather(*tool_executions)
+        return await asyncio.gather(*tool_executions)
