@@ -5,12 +5,6 @@ from typing import Any
 from uuid import UUID, uuid7
 from openai.types.responses.response_input_param import ResponseInputItemParam
 
-
-class MessageRole(StrEnum):
-    USER = auto()
-    ASSISTANT = auto()
-
-
 @dataclass
 class Message:
     conversation_id: UUID
