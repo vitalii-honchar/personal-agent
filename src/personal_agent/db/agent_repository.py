@@ -5,8 +5,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from personal_agent.agent.tool.subagent_tool import SubagentToolSpec
 from personal_agent.db import agents
-from personal_agent.domain.agent import Agent, AgentSpec, SubagentToolSpec
+from personal_agent.domain.agent import Agent, AgentSpec
 
 agent_spec_adapter = TypeAdapter(AgentSpec)
 subagent_tools_adapter = TypeAdapter(list[SubagentToolSpec])

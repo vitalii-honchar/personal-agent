@@ -3,7 +3,7 @@ import os
 import signal
 from contextlib import suppress
 
-from personal_agent.agent.agent import ToolFailed, tool
+from personal_agent.agent.tool.tool import ToolFailed, tool
 
 
 @tool

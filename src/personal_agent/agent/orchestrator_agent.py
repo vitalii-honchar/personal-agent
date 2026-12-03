@@ -5,12 +5,14 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from personal_agent.agent import subagent
-from personal_agent.agent.common import shell
+from personal_agent.agent.tool.shell_tool import shell
+from personal_agent.agent.tool.subagent_tool import SubagentToolSpec
+from personal_agent.agent.tool.tool import RunContext, ToolFailed, tool
 from personal_agent.db.agent_repository import AgentRepository
 from personal_agent.domain.agent import Agent as DomainAgent
-from personal_agent.domain.agent import AgentModel, AgentSpec, SubagentToolSpec
+from personal_agent.domain.agent import AgentSpec
 
-from .agent import Agent, RunContext, ToolFailed, tool
+from .agent import Agent, AgentModel
 
 ORCHESTRATOR_MODEL = "gpt-6.2-sol"
 ORCHESTRATOR_INSTRUCTIONS = """You are a personal assistant who helps the user achieve their goals.
