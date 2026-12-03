@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import suppress
 from dataclasses import dataclass
 from uuid import UUID, uuid7
@@ -12,6 +13,8 @@ from personal_agent.db.agent_repository import AgentRepository
 from personal_agent.domain.agent import Agent as DomainAgent
 from personal_agent.domain.agent import AgentModel, SubagentToolSpec
 from personal_agent.domain.conversation import Message
+
+logger = logging.getLogger(__name__)
 
 
 class TextReply(BaseModel):
@@ -94,6 +97,12 @@ class SubagentTool[DepsT]:
     spec: SubagentToolSpec
 
     async def execute(self, ctx: RunContext[DepsT], args: str) -> str:
+        logger.info(
+            "Subagent tool input tool=%s conversation_id=%s args=%r",
+            self.spec.name,
+            ctx.conversation_id,
+            args,
+        )
         if not self.spec.cmd:
             raise ToolFailed(f"No command configured for {self.spec.name}.")
 
@@ -106,6 +115,12 @@ class SubagentTool[DepsT]:
                 stderr=asyncio.subprocess.PIPE,
             )
         except (OSError, ValueError) as err:
+            logger.warning(
+                "Subagent tool failed to start tool=%s conversation_id=%s error=%r",
+                self.spec.name,
+                ctx.conversation_id,
+                err,
+            )
             raise ToolFailed(f"Could not start {self.spec.name}: {err}") from err
 
         try:
@@ -116,9 +131,18 @@ class SubagentTool[DepsT]:
             await process.communicate()
             raise
 
+        output = stdout.decode("utf-8", errors="replace")
+        error = stderr.decode("utf-8", errors="replace")
+        logger.info(
+            "Subagent tool output tool=%s conversation_id=%s exit_code=%s stdout=%r stderr=%r",
+            self.spec.name,
+            ctx.conversation_id,
+            process.returncode,
+            output,
+            error,
+        )
         if process.returncode != 0:
-            error = stderr.decode("utf-8", errors="replace").strip()
             raise ToolFailed(
-                f"{self.spec.name} exited with code {process.returncode}: {error}"
+                f"{self.spec.name} exited with code {process.returncode}: {error.strip()}"
             )
-        return stdout.decode("utf-8", errors="replace")
+        return output
