@@ -4,7 +4,7 @@ import logging
 from aiogram import Bot
 from openai import AsyncOpenAI
 
-from personal_agent.agent.orchestrator_agent import create_orchestrator_agent
+from personal_agent.agent.agent_factory import create_orchestrator_agent
 from personal_agent.agent.skills_registry import SkillsRegistry
 from personal_agent.db import init_db
 from personal_agent.db.agent_repository import AgentRepository
@@ -27,6 +27,11 @@ async def run(settings: Settings) -> None:
         ) as client:
             bot = Bot(token=settings.telegram_bot_token.get_secret_value())
             skills_registry = SkillsRegistry(settings.skills_dir)
+            agent_repository = AgentRepository(engine)
+            message_repository = MessageRepository(engine)
+
+            agent_execution_job = 
+
             orchestrator_agent = create_orchestrator_agent(
                 client=client,
                 agent_repository=AgentRepository(engine),

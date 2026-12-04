@@ -5,12 +5,12 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from personal_agent.agent.tool.subagent_tool import SubagentToolSpec
+from personal_agent.agent.tool.subagent_tool import DynamicToolSpec
 from personal_agent.db import agents
 from personal_agent.domain.agent import Agent, AgentSpec
 
 agent_spec_adapter = TypeAdapter(AgentSpec)
-subagent_tools_adapter = TypeAdapter(list[SubagentToolSpec])
+subagent_tools_adapter = TypeAdapter(list[DynamicToolSpec])
 
 
 class AgentRepository:
@@ -35,7 +35,7 @@ class AgentRepository:
         instructions: str,
         model: str,
         *,
-        tools: list[SubagentToolSpec] | None = None,
+        tools: list[DynamicToolSpec] | None = None,
     ) -> bool:
         data = func.json_set(
             agents.c.data, "$.instructions", instructions, "$.model", model

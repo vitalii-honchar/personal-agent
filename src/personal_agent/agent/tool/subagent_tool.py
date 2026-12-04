@@ -9,13 +9,13 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
-class SubagentToolSpec(ToolSpec):
+class DynamicToolSpec(ToolSpec):
     cmd: list[str]
 
 
 @dataclass
 class SubagentTool[DepsT]:
-    spec: SubagentToolSpec
+    spec: DynamicToolSpec
 
     async def execute(self, ctx: RunContext[DepsT], args: str) -> str:
         logger.info(

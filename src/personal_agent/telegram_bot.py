@@ -5,7 +5,7 @@ from aiogram.filters import Command
 from aiogram.types import InputRichMessage, Message
 
 from personal_agent.agent.agent import Agent
-from personal_agent.agent.orchestrator_agent import OrchestratorDeps, TextReply
+from personal_agent.agent.agent_factory import AgentDeps, TextReply
 from personal_agent.db.conversation_repository import ConversationRepository
 from personal_agent.db.message_repository import MessageRepository
 from personal_agent.domain.conversation import Message as DomainMessage
@@ -40,7 +40,7 @@ async def new_conversation(
 async def chat(
     message: Message,
     text: str,
-    orchestrator: Agent[OrchestratorDeps, TextReply],
+    orchestrator: Agent[AgentDeps, TextReply],
     message_repository: MessageRepository,
     conversation_repository: ConversationRepository,
     telegram_allowed_chat_id: str,
@@ -66,7 +66,7 @@ async def run_telegram_bot(
     bot: Bot,
     message_repository: MessageRepository,
     conversation_repository: ConversationRepository,
-    orchestrator: Agent[OrchestratorDeps, TextReply],
+    orchestrator: Agent[AgentDeps, TextReply],
     telegram_allowed_chat_id: str,
 ) -> None:
     async with bot.context() as bot:
