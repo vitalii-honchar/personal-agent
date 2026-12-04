@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal, cast
 from uuid import UUID
+from xml.sax.saxutils import escape
 
 from openai import AsyncOpenAI
 from openai.types.responses import (
@@ -14,6 +15,7 @@ from openai.types.responses import (
 )
 from pydantic import BaseModel
 
+from personal_agent.agent.skills_registry import SkillsRegistry
 from personal_agent.agent.tool.tool import (
     RunContext,
     Tool,
@@ -49,6 +51,7 @@ class Agent[DepsT, OutputT: BaseModel]:
     client: AsyncOpenAI
     model: str
     tools: list[Tool[DepsT]]
+    skills_registry: SkillsRegistry
     instructions: str
     deps: DepsT
     output_type: type[OutputT]
@@ -65,10 +68,13 @@ class Agent[DepsT, OutputT: BaseModel]:
         new_outputs: list[ResponseInputItemParam] = []
         inputs = [msg.payload for msg in history]
         context = RunContext(conversation_id=conversation_id, deps=self.deps)
+
+        await self.skills_registry.reload()
+
         for _ in range(self.max_recursion):
             response = await self.client.responses.parse(
                 model=self.model,
-                instructions=self.instructions,
+                instructions=self._create_instructions(),
                 input=inputs,
                 tools=[_function_tool_param(tool.spec) for tool in self.tools],
                 text_format=self.output_type,
@@ -80,7 +86,7 @@ class Agent[DepsT, OutputT: BaseModel]:
             inputs.extend(items)
 
             calls = [item for item in response.output if item.type == "function_call"]
-            tool_results = await self.execute_tools(context, calls)
+            tool_results = await self._execute_tools(context, calls)
             if len(tool_results) == 0:
                 output = response.output_parsed
                 break
@@ -98,14 +104,32 @@ class Agent[DepsT, OutputT: BaseModel]:
         ]
         return AgentResult(messages=messages, output=output)
 
-    async def execute_tools(
+    async def _execute_tools(
         self, context: RunContext[DepsT], calls: Iterable[ResponseFunctionToolCall]
     ) -> list[ToolResult]:
         return await asyncio.gather(
-            *(self.execute_tool(context, call) for call in calls)
+            *(self._execute_tool(context, call) for call in calls)
         )
 
-    async def execute_tool(
+    def _create_instructions(self) -> str:
+        skills = self.skills_registry.skills_catalogue
+        if not skills:
+            return self.instructions
+
+        skill_entries = "\n".join(
+            f"  <skill>\n"
+            f"    <name>{escape(skill.name)}</name>\n"
+            f"    <description>{escape(skill.description)}</description>\n"
+            f"    <location>{escape(str(skill.location))}</location>\n"
+            f"  </skill>"
+            for skill in skills
+        )
+        return (
+            f"{self.instructions}\n\n"
+            f"<available_skills>\n{skill_entries}\n</available_skills>"
+        )
+
+    async def _execute_tool(
         self, context: RunContext[DepsT], call: ResponseFunctionToolCall
     ) -> ToolResult:
         logger.info(
