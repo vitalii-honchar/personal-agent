@@ -5,6 +5,7 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel
 
 from personal_agent.agent.agent import Agent, AgentModel
+from personal_agent.agent.skills_registry import SkillsRegistry
 from personal_agent.agent.tool.shell_tool import shell
 from personal_agent.agent.tool.subagent_tool import SubagentTool
 from personal_agent.agent.tool.tool import RunContext, ToolFailed, tool
@@ -28,6 +29,7 @@ async def execute_subagent(
     subagent: DomainAgent,
     parameters: str,
     agent_repository: AgentRepository,
+    skills_registry: SkillsRegistry,
 ) -> TextReply:
     builtins = [get_subagent, update_subagent, shell]
     builtin_names = {tool.spec.name for tool in builtins}
@@ -43,6 +45,7 @@ async def execute_subagent(
                 if spec.name not in builtin_names
             ),
         ],
+        skills_registry=skills_registry,
         deps=SubAgentDeps(agent_id=subagent.id, agent_repository=agent_repository),
         output_type=TextReply,
     )

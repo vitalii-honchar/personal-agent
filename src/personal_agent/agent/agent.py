@@ -126,6 +126,12 @@ class Agent[DepsT, OutputT: BaseModel]:
         )
         return (
             f"{self.instructions}\n\n"
+            "The catalogue below lists skills you can load for specific tasks. "
+            "When the user requests a skill or the task matches its description, "
+            "use the shell tool to read the full SKILL.md at its listed location "
+            "before proceeding. Quote the path in the shell command. "
+            "Follow the loaded instructions and resolve any relative resource paths "
+            "from the directory containing SKILL.md. Read those resources as needed.\n\n"
             f"<available_skills>\n{skill_entries}\n</available_skills>"
         )
 

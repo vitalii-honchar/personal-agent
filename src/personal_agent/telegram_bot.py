@@ -55,7 +55,7 @@ async def chat(
     )
     result = await orchestrator.execute(conversation.id, [*history, user_message])
     await message_repository.save_all([user_message, *result.messages])
-    if result.output.text:
+    if result.output and result.output.text:
         await message.answer_rich(InputRichMessage(markdown=result.output.text))
     else:
         logger.warning("Agent returned no reply text for chat_id=%s", chat_id)

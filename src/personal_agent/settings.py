@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -19,3 +21,4 @@ class Settings(DatabaseSettings):
     telegram_bot_token: SecretStr
     telegram_allowed_chat_id: str
     openai_api_key: SecretStr
+    skills_dir: Path
