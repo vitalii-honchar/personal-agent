@@ -9,7 +9,7 @@ import pytest
 from aiogram import Bot
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.exceptions import TelegramAPIError
-from aiogram.methods import SendMessage, SendRichMessage
+from aiogram.methods import SendMessage, SendRichMessage, SetMyCommands
 from aiogram.types import Update
 
 from personal_agent.agent.agent_factory import AgentFactory
@@ -333,6 +333,15 @@ async def test_application_starts_workers_and_delivers_a_reply(
         assert polling_bot is bot
         assert close_bot_session is False
         assert handle_as_tasks is False
+        (registration,) = incoming
+        assert isinstance(registration, SetMyCommands)
+        assert registration.scope is None
+        assert registration.language_code is None
+        assert [command.command for command in registration.commands] == [
+            "new",
+            "agents",
+            "running_agents",
+        ]
         await dispatcher.feed_update(bot, telegram_update(bot, "Hello"), **context)
         await delivered.wait()
 

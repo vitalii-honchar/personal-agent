@@ -2,7 +2,7 @@ import logging
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import Message
+from aiogram.types import BotCommand, Message
 
 from personal_agent.agent.running_agents import RunningAgents
 from personal_agent.db.agent_execution_repository import AgentExecutionRepository
@@ -18,6 +18,11 @@ from personal_agent.domain.conversation import Message as DomainMessage
 logger = logging.getLogger(__name__)
 
 TELEGRAM_MESSAGE_LIMIT = 4096
+NEW_COMMAND = BotCommand(command="new", description="Start a new conversation")
+AGENTS_COMMAND = BotCommand(command="agents", description="List all saved agents")
+RUNNING_AGENTS_COMMAND = BotCommand(
+    command="running_agents", description="Show active agent executions"
+)
 
 dispatcher = Dispatcher()
 
@@ -31,7 +36,7 @@ async def _is_allowed(message: Message, allowed_chat_id: str) -> bool:
     return False
 
 
-@dispatcher.message(Command("new"))
+@dispatcher.message(Command(NEW_COMMAND.command))
 async def new_conversation(
     message: Message,
     conversation_repository: ConversationRepository,
@@ -43,7 +48,7 @@ async def new_conversation(
     await message.answer("Started a new conversation.")
 
 
-@dispatcher.message(Command("agents"))
+@dispatcher.message(Command(AGENTS_COMMAND.command))
 async def show_agents(
     message: Message,
     agent_repository: AgentRepository,
@@ -66,7 +71,7 @@ async def show_agents(
     await message.answer(names)
 
 
-@dispatcher.message(Command("running_agents"))
+@dispatcher.message(Command(RUNNING_AGENTS_COMMAND.command))
 async def show_running_agents(
     message: Message,
     running_agents: RunningAgents,
@@ -126,6 +131,7 @@ async def run_telegram_bot(
     running_agents: RunningAgents,
     telegram_allowed_chat_id: str,
 ) -> None:
+    await bot.set_my_commands([NEW_COMMAND, AGENTS_COMMAND, RUNNING_AGENTS_COMMAND])
     await dispatcher.start_polling(
         bot,
         close_bot_session=False,
