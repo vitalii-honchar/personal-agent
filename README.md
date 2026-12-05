@@ -22,3 +22,11 @@ In Telegram, use `/running_agents` to see active executions and their metadata.
 
 Use `execute_agent` with a saved agent name to queue a delegated run.
 Use `get_agent_execution` with the returned execution ID to read its status and result.
+
+## Tests
+
+Run `uv run --locked pytest` from the repository root. The suite uses temporary
+SQLite databases and simulated OpenAI and Telegram calls, so it runs without
+API credentials. Pytest reports missing lines and branches across
+`src/personal_agent`, including migrations, and fails below 80.01% combined
+coverage.

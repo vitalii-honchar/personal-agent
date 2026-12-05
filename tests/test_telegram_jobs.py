@@ -1,0 +1,327 @@
+import asyncio
+import json
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
+from uuid import uuid7
+
+import pytest
+from aiogram import Bot
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.exceptions import TelegramAPIError
+from aiogram.methods import SendMessage, SendRichMessage
+from aiogram.types import Update
+
+from personal_agent.agent.agent_factory import AgentFactory
+from personal_agent.agent.running_agents import RunningAgent, RunningAgents
+from personal_agent.agent.skills_registry import SkillsRegistry
+from personal_agent.domain.agent import (
+    ORCHESTRATOR,
+    Agent,
+    AgentExecution,
+    AgentExecutionState,
+    AgentSpec,
+)
+from personal_agent.domain.conversation import Conversation, ConversationType
+from personal_agent.job.agent_execution_job import AgentExecutionJob
+from personal_agent.job.telegram_update_job import TelegramUpdateJob
+from personal_agent.telegram_bot import dispatcher
+
+
+@pytest.fixture
+async def telegram(monkeypatch):
+    session = AiohttpSession()
+    request = AsyncMock(return_value=True)
+    monkeypatch.setattr(session, "make_request", request)
+    async with Bot("123:fake", session=session) as bot:
+        yield bot, request
+
+
+def telegram_update(bot, text, chat_id=100):
+    return Update.model_validate(
+        {
+            "update_id": 1,
+            "message": {
+                "message_id": 2,
+                "date": 1767225600,
+                "chat": {"id": chat_id, "type": "private"},
+                "from": {"id": chat_id, "is_bot": False, "first_name": "Ada"},
+                "text": text,
+            },
+        },
+        context={"bot": bot},
+    )
+
+
+async def feed_message(bot, repositories, running_agents, text, chat_id=100):
+    await dispatcher.feed_update(
+        bot,
+        telegram_update(bot, text, chat_id),
+        conversation_repository=repositories.conversation_repository,
+        execution_repository=repositories.execution_repository,
+        message_repository=repositories.message_repository,
+        running_agents=running_agents,
+        telegram_allowed_chat_id="100",
+    )
+
+
+async def test_telegram_messages_are_queued_and_new_resets_the_active_conversation(
+    repositories, telegram
+):
+    bot, request = telegram
+    running = RunningAgents()
+    await feed_message(bot, repositories, running, "First message")
+    assert "Agent is working" in request.await_args.args[1].text
+    original = await repositories.conversation_repository.get_or_create_active(100)
+    first_id = original.agent_execution_id
+    assert first_id is not None
+    await feed_message(bot, repositories, running, "Second message")
+    assert "queued" in request.await_args.args[1].text
+
+    active = await repositories.conversation_repository.get_or_create_active(100)
+    assert active.id == original.id
+    assert active.agent_execution_id != first_id
+    messages = await repositories.message_repository.find_by_execution_ids(
+        original.id, [first_id, active.agent_execution_id]
+    )
+    assert [message.payload["content"] for message in messages] == [
+        "First message",
+        "Second message",
+    ]
+
+    await feed_message(bot, repositories, running, "/new")
+    new = await repositories.conversation_repository.get_or_create_active(100)
+    assert new.id != original.id
+    assert new.agent_execution_id is None
+
+
+@pytest.mark.parametrize("text", ["Message", "/new", "/running_agents"])
+async def test_telegram_denies_commands_and_messages_from_other_chats(
+    repositories, telegram, text
+):
+    bot, request = telegram
+    existing = await repositories.conversation_repository.start_new(200)
+
+    await feed_message(bot, repositories, RunningAgents(), text, chat_id=200)
+
+    assert request.await_args.args[1].text == "Access denied"
+    assert not await repositories.execution_repository.has_pending(ORCHESTRATOR)
+    assert (
+        await repositories.conversation_repository.get_or_create_active(200) == existing
+    )
+
+
+async def test_running_agents_command_displays_active_attempt_details(
+    repositories, telegram
+):
+    bot, request = telegram
+    running = RunningAgents()
+    started = datetime(2026, 1, 1, tzinfo=UTC)
+    execution_id = uuid7()
+    assert await running.try_start(ORCHESTRATOR)
+    assert not await running.try_start(ORCHESTRATOR)
+    await feed_message(bot, repositories, running, "/running_agents")
+    assert "No agents" in request.await_args.args[1].text
+
+    await running.record_start(RunningAgent(ORCHESTRATOR, execution_id, started, 2))
+    await feed_message(bot, repositories, running, "/running_agents")
+
+    reply = request.await_args.args[1].text
+    assert ORCHESTRATOR in reply
+    assert str(execution_id) in reply
+    assert "Retries: 2" in reply
+    assert "2026-01-01 00:00:00 UTC" in reply
+
+
+async def test_delivery_keeps_failed_replies_pending_and_uses_original_chat(
+    repositories, telegram
+):
+    bot, request = telegram
+    conversations = repositories.conversation_repository
+    executions = repositories.execution_repository
+    original = await conversations.start_new(100)
+    other = await conversations.start_new(200)
+    await conversations.start_new(100)
+    no_chat = Conversation(conversation_type=ConversationType.AGENT)
+    await conversations.save(no_chat)
+    rich = AgentExecution(
+        ORCHESTRATOR,
+        original.id,
+        state=AgentExecutionState.EXECUTED,
+        result={"text": "**Hello**"},
+    )
+    empty = AgentExecution(ORCHESTRATOR, other.id, state=AgentExecutionState.EXECUTED)
+    unroutable = AgentExecution(
+        ORCHESTRATOR, no_chat.id, state=AgentExecutionState.EXECUTED
+    )
+    for execution in (rich, empty, unroutable):
+        await executions.save(execution)
+
+    error = TelegramAPIError(SendMessage(chat_id=100, text="Hello"), "forced failure")
+    request.side_effect = [error, True, True]
+    job = TelegramUpdateJob(bot, executions, conversations)
+
+    await job.deliver_pending()
+
+    assert await executions.pending_telegram_replies() == [rich, unroutable]
+    assert (await executions.get(empty.id)).state == AgentExecutionState.COMPLETED
+    rich_message, fallback = [call.args[1] for call in request.await_args_list]
+    assert isinstance(rich_message, SendRichMessage)
+    assert rich_message.chat_id == 100
+    assert rich_message.rich_message.markdown == "**Hello**"
+    assert isinstance(fallback, SendMessage)
+    assert fallback.chat_id == 200
+    assert "couldn't generate a reply" in fallback.text
+
+    await job.deliver_pending()
+
+    assert await executions.pending_telegram_replies() == [unroutable]
+    assert request.await_args.args[1] == rich_message
+    assert request.await_count == 3
+
+
+async def test_worker_persists_retry_attempt_and_completes_dispatched_agent(
+    repositories, tmp_path, text_response
+):
+    agents = repositories.agent_repository
+    executions = repositories.execution_repository
+    messages = repositories.message_repository
+    await agents.create(Agent(AgentSpec("Research", "test-model"), "researcher"))
+    await agents.create(Agent(AgentSpec("Busy", "test-model"), "busy"))
+    conversation = await repositories.conversation_repository.start_new(100)
+    busy = AgentExecution("busy", conversation.id)
+    previous_attempt = datetime.now(UTC) - timedelta(minutes=2)
+    execution = AgentExecution(
+        "researcher", conversation.id, executed_at=previous_attempt
+    )
+    await executions.save(busy)
+    await executions.save(execution)
+    model = AsyncMock()
+    running = RunningAgents()
+    await running.try_start("busy")
+
+    async def parse(**_request):
+        (active,) = await running.snapshot()
+        assert active.execution_id == execution.id
+        assert active.retries == 1
+        attempt = await executions.get(execution.id)
+        assert attempt.retries == 1
+        assert attempt.state == AgentExecutionState.PENDING
+        return text_response("Found it")
+
+    model.responses.parse.side_effect = parse
+    job = AgentExecutionJob(
+        executions,
+        agents,
+        messages,
+        AgentFactory(model, SkillsRegistry(tmp_path), repositories),
+        running,
+        poll_interval=0.01,
+    )
+    worker = asyncio.create_task(job.run())
+    try:
+        async with asyncio.timeout(3):
+            while (
+                stored := await executions.get(execution.id)
+            ).state == AgentExecutionState.PENDING:
+                await asyncio.sleep(0.01)
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
+
+    assert stored.state == AgentExecutionState.COMPLETED
+    assert stored.executed_at > previous_attempt
+    assert stored.retries == 1
+    assert stored.result == {"text": "Found it"}
+    assert await executions.get(busy.id) == busy
+    assert await running.snapshot() == []
+    (reply,) = await messages.find_by_execution_ids(conversation.id, [execution.id])
+    assert json.loads(reply.payload["content"][0]["text"]) == {"text": "Found it"}
+
+
+async def test_failed_orchestrator_attempt_stays_pending_and_releases_the_agent(
+    repositories, tmp_path
+):
+    executions = repositories.execution_repository
+    conversation = await repositories.conversation_repository.start_new(100)
+    execution = AgentExecution(ORCHESTRATOR, conversation.id)
+    await executions.save(execution)
+
+    model = AsyncMock()
+    model.responses.parse.side_effect = [RuntimeError("model unavailable")]
+    running = RunningAgents()
+    job = AgentExecutionJob(
+        executions,
+        repositories.agent_repository,
+        repositories.message_repository,
+        AgentFactory(model, SkillsRegistry(tmp_path), repositories),
+        running,
+    )
+    await running.try_start(ORCHESTRATOR)
+
+    await job._run_execution(execution)
+
+    stored = await executions.get(execution.id)
+    assert stored.state == AgentExecutionState.PENDING
+    assert stored.executed_at is not None
+    assert stored.retries == 0
+    assert await running.snapshot() == []
+    assert await running.try_start(ORCHESTRATOR)
+    assert (
+        await executions.pending_executions(
+            retry_before=datetime.now(UTC) - timedelta(minutes=1)
+        )
+        == []
+    )
+
+
+async def test_application_starts_workers_and_delivers_a_reply(
+    tmp_path, telegram, text_response, monkeypatch
+):
+    from personal_agent import personal_agent as app
+    from personal_agent.settings import Settings
+
+    bot, request = telegram
+    model = AsyncMock()
+    model.__aenter__.return_value = model
+    model.responses.parse.return_value = text_response("Hello from the agent")
+    delivered = asyncio.Event()
+    incoming = []
+
+    async def accept_request(_bot, method, **_kwargs):
+        incoming.append(method)
+        if isinstance(method, SendRichMessage):
+            delivered.set()
+        return True
+
+    async def poll(polling_bot, *, close_bot_session, handle_as_tasks, **context):
+        assert polling_bot is bot
+        assert close_bot_session is False
+        assert handle_as_tasks is False
+        await dispatcher.feed_update(bot, telegram_update(bot, "Hello"), **context)
+        await delivered.wait()
+
+    request.side_effect = accept_request
+    monkeypatch.setattr(app, "AsyncOpenAI", lambda *, api_key: model)
+    monkeypatch.setattr(app, "Bot", lambda *, token: bot)
+    monkeypatch.setattr(dispatcher, "start_polling", poll)
+    settings = Settings(
+        _env_file=None,
+        PERSONAL_AGENT_DB_PATH=str(tmp_path / "app.sqlite3"),
+        openai_api_key="test-key",
+        telegram_bot_token="123:fake",
+        telegram_allowed_chat_id="100",
+        skills_dir=tmp_path / "skills",
+    )
+
+    async with asyncio.timeout(5):
+        await app.run(settings)
+
+    (acknowledgement,) = [
+        method for method in incoming if isinstance(method, SendMessage)
+    ]
+    (reply,) = [method for method in incoming if isinstance(method, SendRichMessage)]
+    assert "Agent is working" in acknowledgement.text
+    assert reply.chat_id == 100
+    assert reply.rich_message.markdown == "Hello from the agent"
