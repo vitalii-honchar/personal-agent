@@ -66,6 +66,7 @@ async def run(settings: Settings) -> None:
             try:
                 await run_telegram_bot(
                     bot,
+                    agent_repository,
                     conversation_repository,
                     execution_repository,
                     message_repository,

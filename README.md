@@ -18,7 +18,8 @@ sends the reply to the conversation's chat ID and marks the execution `COMPLETED
 Unsent replies are available after a restart. If Telegram accepts a reply and the
 process stops before saving completion, the next delivery attempt can send it again.
 
-In Telegram, use `/running_agents` to see active executions and their metadata.
+In Telegram, use `/agents` to list all saved agents by name and `/running_agents`
+to see active executions and their metadata.
 
 Use `execute_agent` with a saved agent name to queue a delegated run.
 Use `get_agent_execution` with the returned execution ID to read its status and result.

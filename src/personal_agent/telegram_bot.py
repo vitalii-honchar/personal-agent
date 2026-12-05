@@ -6,6 +6,7 @@ from aiogram.types import Message
 
 from personal_agent.agent.running_agents import RunningAgents
 from personal_agent.db.agent_execution_repository import AgentExecutionRepository
+from personal_agent.db.agent_repository import AgentRepository
 from personal_agent.db.conversation_repository import ConversationRepository
 from personal_agent.db.message_repository import MessageRepository
 from personal_agent.domain.agent import (
@@ -15,6 +16,8 @@ from personal_agent.domain.agent import (
 from personal_agent.domain.conversation import Message as DomainMessage
 
 logger = logging.getLogger(__name__)
+
+TELEGRAM_MESSAGE_LIMIT = 4096
 
 dispatcher = Dispatcher()
 
@@ -38,6 +41,29 @@ async def new_conversation(
         return
     await conversation_repository.start_new(message.chat.id)
     await message.answer("Started a new conversation.")
+
+
+@dispatcher.message(Command("agents"))
+async def show_agents(
+    message: Message,
+    agent_repository: AgentRepository,
+    telegram_allowed_chat_id: str,
+) -> None:
+    if not await _is_allowed(message, telegram_allowed_chat_id):
+        return
+    agents = await agent_repository.find_all()
+    if not agents:
+        await message.answer("No agents are saved.")
+        return
+
+    names = "\n".join(agent.name for agent in agents)
+    while len(names) > TELEGRAM_MESSAGE_LIMIT:
+        split_at = names.rfind("\n", 1, TELEGRAM_MESSAGE_LIMIT + 1)
+        if split_at == -1:
+            split_at = TELEGRAM_MESSAGE_LIMIT
+        await message.answer(names[:split_at])
+        names = names[split_at:].removeprefix("\n")
+    await message.answer(names)
 
 
 @dispatcher.message(Command("running_agents"))
@@ -93,6 +119,7 @@ async def chat(
 
 async def run_telegram_bot(
     bot: Bot,
+    agent_repository: AgentRepository,
     conversation_repository: ConversationRepository,
     execution_repository: AgentExecutionRepository,
     message_repository: MessageRepository,
@@ -103,6 +130,7 @@ async def run_telegram_bot(
         bot,
         close_bot_session=False,
         handle_as_tasks=False,
+        agent_repository=agent_repository,
         conversation_repository=conversation_repository,
         execution_repository=execution_repository,
         message_repository=message_repository,

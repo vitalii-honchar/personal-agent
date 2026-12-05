@@ -57,6 +57,7 @@ async def feed_message(bot, repositories, running_agents, text, chat_id=100):
     await dispatcher.feed_update(
         bot,
         telegram_update(bot, text, chat_id),
+        agent_repository=repositories.agent_repository,
         conversation_repository=repositories.conversation_repository,
         execution_repository=repositories.execution_repository,
         message_repository=repositories.message_repository,
@@ -95,7 +96,7 @@ async def test_telegram_messages_are_queued_and_new_resets_the_active_conversati
     assert new.agent_execution_id is None
 
 
-@pytest.mark.parametrize("text", ["Message", "/new", "/running_agents"])
+@pytest.mark.parametrize("text", ["Message", "/new", "/agents", "/running_agents"])
 async def test_telegram_denies_commands_and_messages_from_other_chats(
     repositories, telegram, text
 ):
@@ -109,6 +110,39 @@ async def test_telegram_denies_commands_and_messages_from_other_chats(
     assert (
         await repositories.conversation_repository.get_or_create_active(200) == existing
     )
+
+
+async def test_agents_command_lists_saved_agents_without_queueing_work(
+    repositories, telegram
+):
+    bot, request = telegram
+    spec = AgentSpec(instructions="Test instructions", model="test-model")
+    await repositories.agent_repository.save(Agent(name="zeta", spec=spec))
+    await repositories.agent_repository.save(Agent(name="alpha", spec=spec))
+
+    await feed_message(bot, repositories, RunningAgents(), "/agents")
+
+    assert request.await_args.args[1].text.splitlines() == [
+        "alpha",
+        ORCHESTRATOR,
+        "zeta",
+    ]
+    assert not await repositories.execution_repository.has_pending(ORCHESTRATOR)
+
+
+async def test_agents_command_splits_long_lists(repositories, telegram):
+    bot, request = telegram
+    spec = AgentSpec(instructions="Test instructions", model="test-model")
+    names = ["a" * 3000, "z" * 3000]
+    for name in names:
+        await repositories.agent_repository.save(Agent(name=name, spec=spec))
+
+    await feed_message(bot, repositories, RunningAgents(), "/agents")
+
+    replies = [call.args[1].text for call in request.await_args_list]
+    assert len(replies) == 2
+    assert all(len(reply) <= 4096 for reply in replies)
+    assert "\n".join(replies).splitlines() == [names[0], ORCHESTRATOR, names[1]]
 
 
 async def test_running_agents_command_displays_active_attempt_details(
