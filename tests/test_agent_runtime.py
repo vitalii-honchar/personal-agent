@@ -84,7 +84,7 @@ async def test_runtime_returns_tool_results_to_model_and_stores_replayable_messa
     }
     assert unsupported["output"] == "Unsupported tool: unregistered"
     assert result.output == TextReply(text="Done")
-    assert result.messages[-1].payload["content"] == [
+    assert result.messages[-1].payload.get("content") == [
         {"type": "output_text", "text": '{"text": "Done"}', "annotations": []}
     ]
     assert all(

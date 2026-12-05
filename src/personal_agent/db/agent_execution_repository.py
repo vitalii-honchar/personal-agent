@@ -1,10 +1,9 @@
-from collections.abc import Mapping
 from datetime import datetime
-from typing import Any
 from uuid import UUID
 
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from personal_agent.db import agent_executions as executions
@@ -125,7 +124,7 @@ class AgentExecutionRepository:
             return [UUID(execution_id) for execution_id in ids]
 
 
-def _execution(row: Mapping[str, Any]) -> AgentExecution:
+def _execution(row: RowMapping) -> AgentExecution:
     return AgentExecution(
         id=UUID(row["id"]),
         agent_name=row["agent_name"],

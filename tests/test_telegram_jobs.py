@@ -349,9 +349,10 @@ async def test_application_starts_workers_and_delivers_a_reply(
     monkeypatch.setattr(app, "AsyncOpenAI", lambda *, api_key: model)
     monkeypatch.setattr(app, "Bot", lambda *, token: bot)
     monkeypatch.setattr(dispatcher, "start_polling", poll)
+    # Pydantic accepts the settings option and validation alias at runtime.
     settings = Settings(
-        _env_file=None,
-        PERSONAL_AGENT_DB_PATH=str(tmp_path / "app.sqlite3"),
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        PERSONAL_AGENT_DB_PATH=str(tmp_path / "app.sqlite3"),  # pyright: ignore[reportCallIssue]
         openai_api_key="test-key",
         telegram_bot_token="123:fake",
         telegram_allowed_chat_id="100",
