@@ -1,8 +1,11 @@
 import logging
+from collections.abc import Iterable, Iterator
+from html import escape
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import BotCommand, Message
+from aiogram.methods import SendRichMessage
+from aiogram.types import BotCommand, InputRichMessage, Message
 
 from personal_agent.agent.running_agents import RunningAgents
 from personal_agent.db.agent_execution_repository import AgentExecutionRepository
@@ -17,7 +20,10 @@ from personal_agent.domain.conversation import Message as DomainMessage
 
 logger = logging.getLogger(__name__)
 
-TELEGRAM_MESSAGE_LIMIT = 4096
+RICH_MESSAGE_BYTE_BUDGET = 32768
+# Each entry uses at most four blocks. Leave room for the heading and list.
+RICH_MESSAGE_ENTRIES_PER_PAGE = 100
+AGENT_NAME_SEGMENT_LENGTH = 4096
 NEW_COMMAND = BotCommand(command="new", description="Start a new conversation")
 AGENTS_COMMAND = BotCommand(command="agents", description="List all saved agents")
 RUNNING_AGENTS_COMMAND = BotCommand(
@@ -25,6 +31,51 @@ RUNNING_AGENTS_COMMAND = BotCommand(
 )
 
 dispatcher = Dispatcher()
+
+
+async def _answer_rich(message: Message, html: str) -> None:
+    await SendRichMessage(
+        chat_id=message.chat.id,
+        rich_message=InputRichMessage(html=html),
+        business_connection_id=message.business_connection_id,
+        message_thread_id=message.message_thread_id
+        if message.is_topic_message
+        else None,
+        direct_messages_topic_id=(
+            message.direct_messages_topic.topic_id
+            if message.direct_messages_topic
+            else None
+        ),
+    ).as_(message.bot)
+
+
+def _escaped_name_segments(name: str) -> Iterator[str]:
+    for offset in range(0, max(1, len(name)), AGENT_NAME_SEGMENT_LENGTH):
+        yield escape(name[offset : offset + AGENT_NAME_SEGMENT_LENGTH], quote=False)
+
+
+async def _answer_rich_entries(
+    message: Message, title: str, entries: Iterable[str], *, bullet_list: bool = False
+) -> None:
+    header = f"<h2>{title}</h2>" + ("<ul>" if bullet_list else "")
+    footer = "</ul>" if bullet_list else ""
+    overhead = len((header + footer).encode())
+    page: list[str] = []
+    size = overhead
+    for entry in entries:
+        entry_size = len(entry.encode())
+        if page and (
+            size + entry_size > RICH_MESSAGE_BYTE_BUDGET
+            or len(page) == RICH_MESSAGE_ENTRIES_PER_PAGE
+        ):
+            await _answer_rich(message, header + "".join(page) + footer)
+            page.clear()
+            size = overhead
+        page.append(entry)
+        size += entry_size
+
+    if page:
+        await _answer_rich(message, header + "".join(page) + footer)
 
 
 async def _is_allowed(message: Message, allowed_chat_id: str) -> bool:
@@ -45,7 +96,7 @@ async def new_conversation(
     if not await _is_allowed(message, telegram_allowed_chat_id):
         return
     await conversation_repository.start_new(message.chat.id)
-    await message.answer("Started a new conversation.")
+    await _answer_rich(message, "<p>✅ <b>Started a new conversation.</b></p>")
 
 
 @dispatcher.message(Command(AGENTS_COMMAND.command))
@@ -58,17 +109,17 @@ async def show_agents(
         return
     agents = await agent_repository.find_all()
     if not agents:
-        await message.answer("No agents are saved.")
+        await _answer_rich(message, "<h2>Saved agents</h2><p>No agents are saved.</p>")
         return
 
-    names = "\n".join(agent.name for agent in agents)
-    while len(names) > TELEGRAM_MESSAGE_LIMIT:
-        split_at = names.rfind("\n", 1, TELEGRAM_MESSAGE_LIMIT + 1)
-        if split_at == -1:
-            split_at = TELEGRAM_MESSAGE_LIMIT
-        await message.answer(names[:split_at])
-        names = names[split_at:].removeprefix("\n")
-    await message.answer(names)
+    entries = (
+        f"<li>{name}</li>"
+        for agent in agents
+        for name in _escaped_name_segments(agent.name)
+    )
+    await _answer_rich_entries(
+        message, f"Saved agents ({len(agents)})", entries, bullet_list=True
+    )
 
 
 @dispatcher.message(Command(RUNNING_AGENTS_COMMAND.command))
@@ -81,16 +132,28 @@ async def show_running_agents(
         return
     agents = await running_agents.snapshot()
     if not agents:
-        await message.answer("No agents are currently running.")
+        await _answer_rich(
+            message, "<h2>Running agents</h2><p>No agents are currently running.</p>"
+        )
         return
-    entries = [
-        f"{agent.name}\n"
-        f"Started: {agent.started_at:%Y-%m-%d %H:%M:%S %Z}\n"
-        f"Retries: {agent.retries}\n"
-        f"Execution ID: {agent.execution_id}"
-        for agent in agents
-    ]
-    await message.answer("\n\n".join(entries))
+
+    def entries() -> Iterator[str]:
+        for agent in agents:
+            name_segments = _escaped_name_segments(agent.name)
+            heading = f"<h3>{next(name_segments)}</h3>"
+            for segment in name_segments:
+                yield heading
+                heading = f"<p>{segment}</p>"
+            retries = "retry" if agent.retries == 1 else "retries"
+            yield (
+                f'{heading}<p>Started <tg-time unix="{int(agent.started_at.timestamp())}" '
+                f'format="dT">{agent.started_at:%Y-%m-%d %H:%M:%S %Z}</tg-time>'
+                f" · {agent.retries} {retries}</p>"
+                "<details><summary>Execution ID</summary>"
+                f"<p><code>{agent.execution_id}</code></p></details>"
+            )
+
+    await _answer_rich_entries(message, f"Running agents ({len(agents)})", entries())
 
 
 @dispatcher.message(F.text.as_("text"))

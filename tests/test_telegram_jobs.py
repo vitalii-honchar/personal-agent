@@ -91,6 +91,9 @@ async def test_telegram_messages_are_queued_and_new_resets_the_active_conversati
     ]
 
     await feed_message(bot, repositories, running, "/new")
+    reply = request.await_args.args[1]
+    assert isinstance(reply, SendRichMessage)
+    assert reply.rich_message.html == "<p>✅ <b>Started a new conversation.</b></p>"
     new = await repositories.conversation_repository.get_or_create_active(100)
     assert new.id != original.id
     assert new.agent_execution_id is None
@@ -117,32 +120,35 @@ async def test_agents_command_lists_saved_agents_without_queueing_work(
 ):
     bot, request = telegram
     spec = AgentSpec(instructions="Test instructions", model="test-model")
-    await repositories.agent_repository.save(Agent(name="zeta", spec=spec))
+    await repositories.agent_repository.save(Agent(name="zeta <&>", spec=spec))
     await repositories.agent_repository.save(Agent(name="alpha", spec=spec))
 
     await feed_message(bot, repositories, RunningAgents(), "/agents")
 
-    assert request.await_args.args[1].text.splitlines() == [
-        "alpha",
-        ORCHESTRATOR,
-        "zeta",
-    ]
+    reply = request.await_args.args[1]
+    assert isinstance(reply, SendRichMessage)
+    assert reply.rich_message.html == (
+        f"<h2>Saved agents (3)</h2><ul><li>alpha</li><li>{ORCHESTRATOR}</li>"
+        "<li>zeta &lt;&amp;&gt;</li></ul>"
+    )
     assert not await repositories.execution_repository.has_pending(ORCHESTRATOR)
 
 
 async def test_agents_command_splits_long_lists(repositories, telegram):
     bot, request = telegram
     spec = AgentSpec(instructions="Test instructions", model="test-model")
-    names = ["a" * 3000, "z" * 3000]
+    names = ["&" * 9000, "z" * 3000]
     for name in names:
         await repositories.agent_repository.save(Agent(name=name, spec=spec))
 
     await feed_message(bot, repositories, RunningAgents(), "/agents")
 
-    replies = [call.args[1].text for call in request.await_args_list]
+    replies = [call.args[1].rich_message.html for call in request.await_args_list]
     assert len(replies) == 2
-    assert all(len(reply) <= 4096 for reply in replies)
-    assert "\n".join(replies).splitlines() == [names[0], ORCHESTRATOR, names[1]]
+    assert all(len(reply.encode()) <= 32768 for reply in replies)
+    assert all(reply.startswith("<h2>Saved agents (3)</h2><ul>") for reply in replies)
+    assert "".join(replies).count("&amp;") == len(names[0])
+    assert f"<li>{ORCHESTRATOR}</li><li>{names[1]}</li>" in replies[-1]
 
 
 async def test_running_agents_command_displays_active_attempt_details(
@@ -155,16 +161,20 @@ async def test_running_agents_command_displays_active_attempt_details(
     assert await running.try_start(ORCHESTRATOR)
     assert not await running.try_start(ORCHESTRATOR)
     await feed_message(bot, repositories, running, "/running_agents")
-    assert "No agents" in request.await_args.args[1].text
+    assert "No agents" in request.await_args.args[1].rich_message.html
 
     await running.record_start(RunningAgent(ORCHESTRATOR, execution_id, started, 2))
     await feed_message(bot, repositories, running, "/running_agents")
 
-    reply = request.await_args.args[1].text
-    assert ORCHESTRATOR in reply
-    assert str(execution_id) in reply
-    assert "Retries: 2" in reply
-    assert "2026-01-01 00:00:00 UTC" in reply
+    reply = request.await_args.args[1]
+    assert isinstance(reply, SendRichMessage)
+    assert reply.rich_message.html == (
+        f"<h2>Running agents (1)</h2><h3>{ORCHESTRATOR}</h3>"
+        f'<p>Started <tg-time unix="{int(started.timestamp())}" format="dT">'
+        "2026-01-01 00:00:00 UTC</tg-time> · 2 retries</p>"
+        f"<details><summary>Execution ID</summary><p><code>{execution_id}</code>"
+        "</p></details>"
+    )
 
 
 async def test_delivery_keeps_failed_replies_pending_and_uses_original_chat(
