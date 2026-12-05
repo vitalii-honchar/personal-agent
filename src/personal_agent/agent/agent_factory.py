@@ -17,9 +17,8 @@ from personal_agent.agent.tool.agent_tools import (
 from personal_agent.agent.tool.dynamic_tool import DynamicTool
 from personal_agent.agent.tool.shell_tool import shell
 from personal_agent.db.agent_repository import AgentRepository
-from personal_agent.domain.agent import ORCHESTRATOR
+from personal_agent.domain.agent import ORCHESTRATOR, AgentSpec
 from personal_agent.domain.agent import Agent as DomainAgent
-from personal_agent.domain.agent import AgentSpec
 
 ORCHESTRATOR_MODEL = "gpt-6.2-sol"
 ORCHESTRATOR_INSTRUCTIONS = """You are a personal assistant who helps the user achieve their goals.

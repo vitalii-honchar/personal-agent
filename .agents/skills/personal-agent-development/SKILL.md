@@ -22,4 +22,4 @@ This is a research project designed to run in one process. Keep the implementati
 - Each repository reads and writes exactly one table. Keep joins and cross-table subqueries out of repositories. Fetch related data with separate queries through the repositories that own the tables. For Telegram delivery, read finished executions, then look up each conversation's chat ID.
 - Jobs, Telegram handlers, and agent tools call repositories directly. Each repository commits its own writes. Keep database engine and connection handling inside the database layer.
 - Keep the SQLAlchemy table definitions and Alembic migrations aligned. Recreate the local research database when the user requests a schema reset.
-- Run `ruff check src` and `ruff format --check src`. The project has no automated test suite for now.
+- Run `make code-style` before committing and fix all reported issues as required by `AGENTS.md`. Run `uv run --locked pytest` to verify behavior.

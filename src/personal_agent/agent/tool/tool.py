@@ -1,7 +1,8 @@
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from inspect import Parameter, iscoroutinefunction, signature
-from typing import Any, Callable, Concatenate, Protocol, get_type_hints, overload
+from typing import Any, Concatenate, Protocol, get_type_hints, overload
 from uuid import UUID
 
 from docstring_parser import parse
@@ -15,7 +16,6 @@ from pydantic import (
     ValidationError,
     create_model,
 )
-
 
 from personal_agent.domain.agent import ToolSpec
 

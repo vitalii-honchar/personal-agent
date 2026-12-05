@@ -25,6 +25,12 @@ to list saved agents by name, and `/running_agents` to see active executions.
 Use `execute_agent` with a saved agent name to queue a delegated run.
 Use `get_agent_execution` with the returned execution ID to read its status and result.
 
+## Code style
+
+Run `make code-style` from the repository root to type-check `src` and `tests`
+with Pyright and check linting and formatting with Ruff. Pyright and VS Code's
+Pylance use the shared `[tool.pyright]` configuration in `pyproject.toml`.
+
 ## Tests
 
 Run `uv run --locked pytest` from the repository root. The suite uses temporary

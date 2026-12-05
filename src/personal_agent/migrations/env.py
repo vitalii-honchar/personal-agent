@@ -1,7 +1,7 @@
 import asyncio
 
 from alembic import context
-from sqlalchemy.engine import Connection, URL
+from sqlalchemy.engine import URL, Connection
 
 from personal_agent.db import create_db_engine, metadata
 from personal_agent.settings import DatabaseSettings
