@@ -4,12 +4,16 @@ import logging
 from aiogram import Bot
 from openai import AsyncOpenAI
 
-from personal_agent.agent.agent_factory import create_orchestrator_agent
+from personal_agent.agent.agent_factory import AgentFactory, seed_orchestrator
 from personal_agent.agent.skills_registry import SkillsRegistry
+from personal_agent.agent.tool.agent_tools import AgentDeps
 from personal_agent.db import init_db
+from personal_agent.db.agent_execution_repository import AgentExecutionRepository
 from personal_agent.db.agent_repository import AgentRepository
 from personal_agent.db.conversation_repository import ConversationRepository
 from personal_agent.db.message_repository import MessageRepository
+from personal_agent.job.agent_execution_job import AgentExecutionJob
+from personal_agent.job.telegram_update_job import TelegramUpdateJob
 from personal_agent.settings import Settings
 from personal_agent.telegram_bot import run_telegram_bot
 
@@ -21,26 +25,49 @@ def main() -> None:
 
 
 async def run(settings: Settings) -> None:
-    async with init_db(settings.database_path) as engine:
-        async with AsyncOpenAI(
-            api_key=settings.openai_api_key.get_secret_value()
-        ) as client:
-            bot = Bot(token=settings.telegram_bot_token.get_secret_value())
-            skills_registry = SkillsRegistry(settings.skills_dir)
-            agent_repository = AgentRepository(engine)
-            message_repository = MessageRepository(engine)
+    async with (
+        init_db(settings.database_path) as engine,
+        AsyncOpenAI(api_key=settings.openai_api_key.get_secret_value()) as client,
+    ):
+        agent_repository = AgentRepository(engine)
+        execution_repository = AgentExecutionRepository(engine)
+        conversation_repository = ConversationRepository(engine)
+        message_repository = MessageRepository(engine)
+        await seed_orchestrator(agent_repository)
+        job = AgentExecutionJob(
+            execution_repository=execution_repository,
+            agent_repository=agent_repository,
+            message_repository=message_repository,
+            agent_factory=AgentFactory(
+                client,
+                SkillsRegistry(settings.skills_dir),
+                AgentDeps(
+                    agent_repository,
+                    execution_repository,
+                    conversation_repository,
+                    message_repository,
+                ),
+            ),
+        )
 
-            agent_execution_job = 
-
-            orchestrator_agent = create_orchestrator_agent(
-                client=client,
-                agent_repository=AgentRepository(engine),
-                skills_registry=skills_registry,
+        async with (
+            Bot(token=settings.telegram_bot_token.get_secret_value()) as bot,
+            asyncio.TaskGroup() as group,
+        ):
+            worker = group.create_task(job.run())
+            updates = group.create_task(
+                TelegramUpdateJob(
+                    bot, execution_repository, conversation_repository
+                ).run()
             )
-            await run_telegram_bot(
-                bot,
-                MessageRepository(engine),
-                ConversationRepository(engine),
-                orchestrator_agent,
-                settings.telegram_allowed_chat_id,
-            )
+            try:
+                await run_telegram_bot(
+                    bot,
+                    conversation_repository,
+                    execution_repository,
+                    message_repository,
+                    settings.telegram_allowed_chat_id,
+                )
+            finally:
+                worker.cancel()
+                updates.cancel()

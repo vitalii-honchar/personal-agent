@@ -21,8 +21,8 @@ from personal_agent.agent.tool.tool import (
     Tool,
     ToolFailed,
     ToolResult,
-    ToolSpec,
 )
+from personal_agent.domain.agent import ToolSpec
 from personal_agent.domain.conversation import Message
 
 logger = logging.getLogger(__name__)

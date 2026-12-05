@@ -5,7 +5,17 @@ from sqlite3 import LEGACY_TRANSACTION_CONTROL
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Column, ForeignKey, Index, MetaData, Table, Text, event
+from sqlalchemy import (
+    JSON,
+    Column,
+    ForeignKey,
+    Index,
+    Integer,
+    MetaData,
+    Table,
+    Text,
+    event,
+)
 from sqlalchemy.engine import URL, Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import AsyncAdaptedQueuePool
@@ -16,14 +26,59 @@ conversations = Table(
     "conversations",
     metadata,
     Column("id", Text, primary_key=True),
+    Column("conversation_type", Text, nullable=False),
+    Column("chat_id", Integer),
+    Column(
+        "agent_execution_id",
+        Text,
+        ForeignKey("agent_executions.id", deferrable=True, initially="DEFERRED"),
+    ),
     Column("started_at", Text, nullable=False),
     Column("ended_at", Text),
 )
+active_main_conversation = (conversations.c.conversation_type == "main") & (
+    conversations.c.ended_at.is_(None)
+)
 Index(
-    "conversations_active_idx",
-    conversations.c.ended_at.is_(None),
+    "conversations_active_main_idx",
+    conversations.c.chat_id,
     unique=True,
-    sqlite_where=conversations.c.ended_at.is_(None),
+    sqlite_where=active_main_conversation,
+)
+
+agents = Table(
+    "agents",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("spec", Text, nullable=False),
+)
+
+Index("agents_name_idx", agents.c.name, unique=True)
+
+agent_executions = Table(
+    "agent_executions",
+    metadata,
+    Column("sequence", Integer, primary_key=True),
+    Column("id", Text, nullable=False, unique=True),
+    Column("agent_name", Text, ForeignKey("agents.name"), nullable=False),
+    Column("conversation_id", Text, ForeignKey("conversations.id"), nullable=False),
+    Column("state", Text, nullable=False),
+    Column("result", JSON(none_as_null=True)),
+    Column("created_at", Text, nullable=False),
+    Column("executed_at", Text),
+    Column("retries", Integer, nullable=False, server_default="0"),
+)
+Index(
+    "agent_executions_state_sequence_idx",
+    agent_executions.c.state,
+    agent_executions.c.sequence,
+)
+Index("agent_executions_agent_name_idx", agent_executions.c.agent_name)
+Index(
+    "agent_executions_conversation_sequence_idx",
+    agent_executions.c.conversation_id,
+    agent_executions.c.sequence,
 )
 
 messages = Table(
@@ -31,23 +86,15 @@ messages = Table(
     metadata,
     Column("id", Text, primary_key=True),
     Column(
-        "conversation_id",
+        "execution_id",
         Text,
-        ForeignKey("conversations.id", name="messages_conversation_id_fk"),
+        ForeignKey("agent_executions.id", deferrable=True, initially="DEFERRED"),
         nullable=False,
     ),
-    Column("payload", Text, nullable=False),
+    Column("payload", JSON, nullable=False),
     Column("created_at", Text, nullable=False),
 )
-Index("messages_conversation_id_id_idx", messages.c.conversation_id, messages.c.id)
-Index("messages_created_at_idx", messages.c.created_at.asc())
-
-agents = Table(
-    "agents",
-    metadata,
-    Column("id", Text, primary_key=True),
-    Column("data", Text, nullable=False),
-)
+Index("messages_execution_id_id_idx", messages.c.execution_id, messages.c.id)
 
 
 @asynccontextmanager

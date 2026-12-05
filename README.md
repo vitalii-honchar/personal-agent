@@ -1,3 +1,21 @@
 # Personal Agent
 
-Execute personal agent: `uv run --env-file .env personal-agent`
+Run the Telegram bot and both background jobs with `uv run --env-file .env personal-agent`.
+
+Startup applies the SQLite schema and upserts the agent named `orchestrator`.
+The base migration requires a fresh SQLite database.
+
+Telegram creates a pending execution, saves the input message, and updates the
+conversation's latest execution ID before acknowledging the request. If the
+orchestrator already has pending work, the acknowledgement says the message is queued.
+The execution job polls up to 100 pending runs at a time. Different agents can run
+concurrently. Each agent runs one execution at a time in queue order. A failed
+run stays pending and retries before the agent takes its next run. Each attempt
+records its start time, and every attempt after the first increments the retry count.
+Regular agents complete in the worker. Orchestrator results remain `EXECUTED` until the Telegram delivery job
+sends the reply to the conversation's chat ID and marks the execution `COMPLETED`.
+Unsent replies are available after a restart. If Telegram accepts a reply and the
+process stops before saving completion, the next delivery attempt can send it again.
+
+Use `execute_agent` with a saved agent name to queue a delegated run.
+Use `get_agent_execution` with the returned execution ID to read its status and result.

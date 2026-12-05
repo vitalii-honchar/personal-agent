@@ -17,12 +17,7 @@ from pydantic import (
 )
 
 
-@dataclass
-class ToolSpec:
-    name: str
-    description: str
-    parameters: dict[str, object]
-
+from personal_agent.domain.agent import ToolSpec
 
 json_adapter = TypeAdapter(Any)
 

@@ -1,9 +1,9 @@
 ---
-name: create-subagent-tool
-description: Use when the user asks to build, test, or install a custom tool for a saved sub-agent.
+name: create-agent-tool
+description: Use when the user asks to build, test, or install a custom tool for a saved agent.
 ---
 
-# Create a sub-agent tool
+# Create a agent tool
 
 ## Build and verify
 
@@ -31,6 +31,6 @@ The runtime executes `cmd` as an argument list and appends the raw tool argument
 
 ## Install when requested
 
-1. Load the saved configuration with `get_subagent`. Keep the current instructions, model, and other tools unless the user requests changes.
-2. Merge the new spec by name. Call `update_subagent` with `tools_json` set to the complete merged list encoded as JSON. For edits limited to the instructions or model, pass `null` to preserve the saved tools.
-3. Wait for the update to succeed. Reread the saved configuration before running any sub-agent task that depends on the new tool.
+1. Load the saved configuration with `get_agent` using the saved agent name. Keep the current instructions, model, and other tools unless the user requests changes.
+2. Merge the new spec by name. Call `update_agent` with `tools_json` set to the complete merged list encoded as JSON. For edits limited to the instructions or model, pass `null` to preserve the saved tools.
+3. Wait for the update to succeed. Reread the saved configuration before running any agent task that depends on the new tool.

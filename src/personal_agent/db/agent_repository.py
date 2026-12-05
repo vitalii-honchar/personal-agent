@@ -2,51 +2,58 @@ from uuid import UUID
 
 from pydantic import TypeAdapter
 from sqlalchemy import func, select, update
-from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.dialects.sqlite import Insert, insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from personal_agent.agent.tool.subagent_tool import DynamicToolSpec
 from personal_agent.db import agents
-from personal_agent.domain.agent import Agent, AgentSpec
+from personal_agent.domain.agent import Agent, AgentSpec, DynamicToolSpec
 
 agent_spec_adapter = TypeAdapter(AgentSpec)
-subagent_tools_adapter = TypeAdapter(list[DynamicToolSpec])
+dynamic_tools_adapter = TypeAdapter(list[DynamicToolSpec])
 
 
 class AgentRepository:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def save(self, agent: Agent) -> None:
-        statement = insert(agents).values(
-            id=str(agent.id),
-            data=agent_spec_adapter.dump_json(agent.data).decode("utf-8"),
+    async def create(self, agent: Agent) -> bool:
+        statement = (
+            _insert(agent)
+            .on_conflict_do_nothing(index_elements=[agents.c.name])
+            .returning(agents.c.id)
         )
+        async with self._engine.begin() as connection:
+            return (
+                await connection.execute(statement)
+            ).scalar_one_or_none() is not None
+
+    async def save(self, agent: Agent) -> None:
+        statement = _insert(agent)
         statement = statement.on_conflict_do_update(
-            index_elements=[agents.c.id],
-            set_={"data": statement.excluded.data},
+            index_elements=[agents.c.name],
+            set_={"spec": statement.excluded.spec},
         )
         async with self._engine.begin() as connection:
             await connection.execute(statement)
 
     async def update_configuration(
         self,
-        id: UUID,
+        name: str,
         instructions: str,
         model: str,
         *,
         tools: list[DynamicToolSpec] | None = None,
     ) -> bool:
         data = func.json_set(
-            agents.c.data, "$.instructions", instructions, "$.model", model
+            agents.c.spec, "$.instructions", instructions, "$.model", model
         )
         if tools is not None:
-            tools_json = subagent_tools_adapter.dump_json(tools).decode("utf-8")
+            tools_json = dynamic_tools_adapter.dump_json(tools).decode("utf-8")
             data = func.json_set(data, "$.tools", func.json(tools_json))
         statement = (
             update(agents)
-            .where(agents.c.id == str(id))
-            .values(data=data)
+            .where(agents.c.name == name)
+            .values(spec=data)
             .returning(agents.c.id)
         )
         async with self._engine.begin() as connection:
@@ -55,19 +62,31 @@ class AgentRepository:
             ).scalar_one_or_none() is not None
 
     async def find_all(self) -> list[Agent]:
-        statement = select(agents.c.id, agents.c.data).order_by(agents.c.id)
+        statement = select(agents).order_by(agents.c.name)
         async with self._engine.connect() as connection:
             rows = await connection.execute(statement)
             return [
-                Agent(id=UUID(agent_id), data=agent_spec_adapter.validate_json(data))
-                for agent_id, data in rows
+                Agent(
+                    id=UUID(id), name=name, spec=agent_spec_adapter.validate_json(spec)
+                )
+                for id, name, spec in rows
             ]
 
-    async def get(self, id: UUID) -> Agent | None:
-        statement = select(agents.c.id, agents.c.data).where(agents.c.id == str(id))
+    async def get(self, name: str) -> Agent | None:
+        statement = select(agents).where(agents.c.name == name)
         async with self._engine.connect() as connection:
             row = (await connection.execute(statement)).one_or_none()
             if row is None:
                 return None
-            agent_id, data = row
-            return Agent(id=UUID(agent_id), data=agent_spec_adapter.validate_json(data))
+            id, name, spec = row
+            return Agent(
+                id=UUID(id), name=name, spec=agent_spec_adapter.validate_json(spec)
+            )
+
+
+def _insert(agent: Agent) -> Insert:
+    return insert(agents).values(
+        id=str(agent.id),
+        name=agent.name,
+        spec=agent_spec_adapter.dump_json(agent.spec).decode("utf-8"),
+    )

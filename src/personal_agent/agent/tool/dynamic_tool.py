@@ -3,23 +3,19 @@ import logging
 from contextlib import suppress
 from dataclasses import dataclass
 
-from personal_agent.agent.tool.tool import RunContext, ToolFailed, ToolSpec
+from personal_agent.agent.tool.tool import RunContext, ToolFailed
+from personal_agent.domain.agent import DynamicToolSpec
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass
-class DynamicToolSpec(ToolSpec):
-    cmd: list[str]
-
-
-@dataclass
-class SubagentTool[DepsT]:
+class DynamicTool[DepsT]:
     spec: DynamicToolSpec
 
     async def execute(self, ctx: RunContext[DepsT], args: str) -> str:
         logger.info(
-            "Subagent tool input tool=%s conversation_id=%s args=%r",
+            "Dynamic tool input tool=%s conversation_id=%s args=%r",
             self.spec.name,
             ctx.conversation_id,
             args,
@@ -37,7 +33,7 @@ class SubagentTool[DepsT]:
             )
         except (OSError, ValueError) as err:
             logger.warning(
-                "Subagent tool failed to start tool=%s conversation_id=%s error=%r",
+                "Dynamic tool failed to start tool=%s conversation_id=%s error=%r",
                 self.spec.name,
                 ctx.conversation_id,
                 err,
@@ -55,7 +51,7 @@ class SubagentTool[DepsT]:
         output = stdout.decode("utf-8", errors="replace")
         error = stderr.decode("utf-8", errors="replace")
         logger.info(
-            "Subagent tool output tool=%s conversation_id=%s exit_code=%s stdout=%r stderr=%r",
+            "Dynamic tool output tool=%s conversation_id=%s exit_code=%s stdout=%r stderr=%r",
             self.spec.name,
             ctx.conversation_id,
             process.returncode,

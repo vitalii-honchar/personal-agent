@@ -2,12 +2,15 @@ import logging
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import InputRichMessage, Message
+from aiogram.types import Message
 
-from personal_agent.agent.agent import Agent
-from personal_agent.agent.agent_factory import AgentDeps, TextReply
+from personal_agent.db.agent_execution_repository import AgentExecutionRepository
 from personal_agent.db.conversation_repository import ConversationRepository
 from personal_agent.db.message_repository import MessageRepository
+from personal_agent.domain.agent import (
+    ORCHESTRATOR,
+    AgentExecution,
+)
 from personal_agent.domain.conversation import Message as DomainMessage
 
 logger = logging.getLogger(__name__)
@@ -32,7 +35,7 @@ async def new_conversation(
 ) -> None:
     if not await _is_allowed(message, telegram_allowed_chat_id):
         return
-    await conversation_repository.start_new()
+    await conversation_repository.start_new(message.chat.id)
     await message.answer("Started a new conversation.")
 
 
@@ -40,42 +43,44 @@ async def new_conversation(
 async def chat(
     message: Message,
     text: str,
-    orchestrator: Agent[AgentDeps, TextReply],
-    message_repository: MessageRepository,
     conversation_repository: ConversationRepository,
+    execution_repository: AgentExecutionRepository,
+    message_repository: MessageRepository,
     telegram_allowed_chat_id: str,
 ) -> None:
-    chat_id = str(message.chat.id)
     if not await _is_allowed(message, telegram_allowed_chat_id):
         return
-    conversation = await conversation_repository.get_or_create_active()
-    history = await message_repository.find_by_conversation_id(conversation.id)
+    conversation = await conversation_repository.get_or_create_active(message.chat.id)
     user_message = DomainMessage(
         conversation_id=conversation.id, payload={"role": "user", "content": text}
     )
-    result = await orchestrator.execute(conversation.id, [*history, user_message])
-    await message_repository.save_all([user_message, *result.messages])
-    if result.output and result.output.text:
-        await message.answer_rich(InputRichMessage(markdown=result.output.text))
+    has_pending_work = await execution_repository.has_pending(ORCHESTRATOR)
+    execution = AgentExecution(agent_name=ORCHESTRATOR, conversation_id=conversation.id)
+    await execution_repository.save(execution)
+    await message_repository.save_all(execution.id, [user_message])
+    conversation.agent_execution_id = execution.id
+    await conversation_repository.save(conversation)
+    if has_pending_work:
+        await message.answer(
+            "⏳ Your message is queued and will be processed after the current work."
+        )
     else:
-        logger.warning("Agent returned no reply text for chat_id=%s", chat_id)
-        await message.answer("I couldn't generate a reply.")
+        await message.answer("⏳ Agent is working.")
 
 
 async def run_telegram_bot(
     bot: Bot,
-    message_repository: MessageRepository,
     conversation_repository: ConversationRepository,
-    orchestrator: Agent[AgentDeps, TextReply],
+    execution_repository: AgentExecutionRepository,
+    message_repository: MessageRepository,
     telegram_allowed_chat_id: str,
 ) -> None:
-    async with bot.context() as bot:
-        await dispatcher.start_polling(
-            bot,
-            close_bot_session=False,
-            handle_as_tasks=False,
-            orchestrator=orchestrator,
-            message_repository=message_repository,
-            conversation_repository=conversation_repository,
-            telegram_allowed_chat_id=telegram_allowed_chat_id,
-        )
+    await dispatcher.start_polling(
+        bot,
+        close_bot_session=False,
+        handle_as_tasks=False,
+        conversation_repository=conversation_repository,
+        execution_repository=execution_repository,
+        message_repository=message_repository,
+        telegram_allowed_chat_id=telegram_allowed_chat_id,
+    )
