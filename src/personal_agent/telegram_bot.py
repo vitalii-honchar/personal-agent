@@ -4,6 +4,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import Message
 
+from personal_agent.agent.running_agents import RunningAgents
 from personal_agent.db.agent_execution_repository import AgentExecutionRepository
 from personal_agent.db.conversation_repository import ConversationRepository
 from personal_agent.db.message_repository import MessageRepository
@@ -37,6 +38,28 @@ async def new_conversation(
         return
     await conversation_repository.start_new(message.chat.id)
     await message.answer("Started a new conversation.")
+
+
+@dispatcher.message(Command("running_agents"))
+async def show_running_agents(
+    message: Message,
+    running_agents: RunningAgents,
+    telegram_allowed_chat_id: str,
+) -> None:
+    if not await _is_allowed(message, telegram_allowed_chat_id):
+        return
+    agents = await running_agents.snapshot()
+    if not agents:
+        await message.answer("No agents are currently running.")
+        return
+    entries = [
+        f"{agent.name}\n"
+        f"Started: {agent.started_at:%Y-%m-%d %H:%M:%S %Z}\n"
+        f"Retries: {agent.retries}\n"
+        f"Execution ID: {agent.execution_id}"
+        for agent in agents
+    ]
+    await message.answer("\n\n".join(entries))
 
 
 @dispatcher.message(F.text.as_("text"))
@@ -73,6 +96,7 @@ async def run_telegram_bot(
     conversation_repository: ConversationRepository,
     execution_repository: AgentExecutionRepository,
     message_repository: MessageRepository,
+    running_agents: RunningAgents,
     telegram_allowed_chat_id: str,
 ) -> None:
     await dispatcher.start_polling(
@@ -82,5 +106,6 @@ async def run_telegram_bot(
         conversation_repository=conversation_repository,
         execution_repository=execution_repository,
         message_repository=message_repository,
+        running_agents=running_agents,
         telegram_allowed_chat_id=telegram_allowed_chat_id,
     )

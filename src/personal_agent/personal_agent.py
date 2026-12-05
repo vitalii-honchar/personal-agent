@@ -5,6 +5,7 @@ from aiogram import Bot
 from openai import AsyncOpenAI
 
 from personal_agent.agent.agent_factory import AgentFactory, seed_orchestrator
+from personal_agent.agent.running_agents import RunningAgents
 from personal_agent.agent.skills_registry import SkillsRegistry
 from personal_agent.agent.tool.agent_tools import AgentDeps
 from personal_agent.db import init_db
@@ -33,11 +34,13 @@ async def run(settings: Settings) -> None:
         execution_repository = AgentExecutionRepository(engine)
         conversation_repository = ConversationRepository(engine)
         message_repository = MessageRepository(engine)
+        running_agents = RunningAgents()
         await seed_orchestrator(agent_repository)
         job = AgentExecutionJob(
             execution_repository=execution_repository,
             agent_repository=agent_repository,
             message_repository=message_repository,
+            running_agents=running_agents,
             agent_factory=AgentFactory(
                 client,
                 SkillsRegistry(settings.skills_dir),
@@ -66,6 +69,7 @@ async def run(settings: Settings) -> None:
                     conversation_repository,
                     execution_repository,
                     message_repository,
+                    running_agents,
                     settings.telegram_allowed_chat_id,
                 )
             finally:

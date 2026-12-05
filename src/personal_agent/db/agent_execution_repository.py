@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import exists, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -61,15 +61,25 @@ class AgentExecutionRepository:
             return (await connection.execute(statement)).scalar_one()
 
     async def pending_executions(
-        self, *, exclude_agents: set[str], limit: int = 100
+        self, *, retry_before: datetime, limit: int = 20
     ) -> list[AgentExecution]:
+        oldest_pending_by_agent = (
+            select(func.min(executions.c.sequence))
+            .where(executions.c.state == AgentExecutionState.PENDING)
+            .group_by(executions.c.agent_name)
+        )
         statement = (
             select(executions)
             .where(
-                executions.c.state == AgentExecutionState.PENDING,
-                executions.c.agent_name.not_in(exclude_agents),
+                executions.c.sequence.in_(oldest_pending_by_agent),
+                or_(
+                    executions.c.executed_at.is_(None),
+                    executions.c.executed_at <= retry_before.isoformat(),
+                ),
             )
-            .order_by(executions.c.sequence)
+            .order_by(
+                executions.c.executed_at.desc().nulls_first(), executions.c.sequence
+            )
             .limit(limit)
         )
         async with self._engine.connect() as connection:

@@ -13,17 +13,6 @@ class MessageRepository:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def has_messages(self, execution_id: UUID) -> bool:
-        statement = (
-            select(messages.c.id)
-            .where(messages.c.execution_id == str(execution_id))
-            .limit(1)
-        )
-        async with self._engine.connect() as connection:
-            return (
-                await connection.execute(statement)
-            ).scalar_one_or_none() is not None
-
     async def find_by_execution_ids(
         self, conversation_id: UUID, execution_ids: list[UUID]
     ) -> list[Message]:
