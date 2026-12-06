@@ -35,6 +35,8 @@ async def run(settings: Settings) -> None:
         conversation_repository = ConversationRepository(engine)
         message_repository = MessageRepository(engine)
         running_agents = RunningAgents()
+        skills_registry = SkillsRegistry()
+        skills_registry.skills_dirs.extend(settings.skills_dirs)
         await seed_orchestrator(agent_repository)
         job = AgentExecutionJob(
             execution_repository=execution_repository,
@@ -43,7 +45,7 @@ async def run(settings: Settings) -> None:
             running_agents=running_agents,
             agent_factory=AgentFactory(
                 client,
-                SkillsRegistry(settings.skills_dir),
+                skills_registry,
                 AgentDeps(
                     agent_repository,
                     execution_repository,
@@ -71,6 +73,7 @@ async def run(settings: Settings) -> None:
                     execution_repository,
                     message_repository,
                     running_agents,
+                    skills_registry,
                     settings.telegram_allowed_chat_id,
                 )
             finally:

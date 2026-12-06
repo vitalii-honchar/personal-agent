@@ -8,6 +8,7 @@ from aiogram.methods import SendRichMessage
 from aiogram.types import BotCommand, InputRichMessage, Message
 
 from personal_agent.agent.running_agents import RunningAgents
+from personal_agent.agent.skills_registry import SkillsRegistry
 from personal_agent.db.agent_execution_repository import AgentExecutionRepository
 from personal_agent.db.agent_repository import AgentRepository
 from personal_agent.db.conversation_repository import ConversationRepository
@@ -23,12 +24,13 @@ logger = logging.getLogger(__name__)
 RICH_MESSAGE_BYTE_BUDGET = 32768
 # Each entry uses at most four blocks. Leave room for the heading and list.
 RICH_MESSAGE_ENTRIES_PER_PAGE = 100
-AGENT_NAME_SEGMENT_LENGTH = 4096
+RICH_TEXT_SEGMENT_LENGTH = 4096
 NEW_COMMAND = BotCommand(command="new", description="Start a new conversation")
 AGENTS_COMMAND = BotCommand(command="agents", description="List all saved agents")
 RUNNING_AGENTS_COMMAND = BotCommand(
     command="running_agents", description="Show active agent executions"
 )
+SKILLS_COMMAND = BotCommand(command="skills", description="List available skills")
 
 dispatcher = Dispatcher()
 
@@ -49,9 +51,9 @@ async def _answer_rich(message: Message, html: str) -> None:
     ).as_(message.bot)
 
 
-def _escaped_name_segments(name: str) -> Iterator[str]:
-    for offset in range(0, max(1, len(name)), AGENT_NAME_SEGMENT_LENGTH):
-        yield escape(name[offset : offset + AGENT_NAME_SEGMENT_LENGTH], quote=False)
+def _escaped_text_segments(text: str) -> Iterator[str]:
+    for offset in range(0, max(1, len(text)), RICH_TEXT_SEGMENT_LENGTH):
+        yield escape(text[offset : offset + RICH_TEXT_SEGMENT_LENGTH], quote=False)
 
 
 async def _answer_rich_entries(
@@ -115,7 +117,7 @@ async def show_agents(
     entries = (
         f"<li>{name}</li>"
         for agent in agents
-        for name in _escaped_name_segments(agent.name)
+        for name in _escaped_text_segments(agent.name)
     )
     await _answer_rich_entries(
         message, f"Saved agents ({len(agents)})", entries, bullet_list=True
@@ -139,7 +141,7 @@ async def show_running_agents(
 
     def entries() -> Iterator[str]:
         for agent in agents:
-            name_segments = _escaped_name_segments(agent.name)
+            name_segments = _escaped_text_segments(agent.name)
             heading = f"<h3>{next(name_segments)}</h3>"
             for segment in name_segments:
                 yield heading
@@ -154,6 +156,32 @@ async def show_running_agents(
             )
 
     await _answer_rich_entries(message, f"Running agents ({len(agents)})", entries())
+
+
+@dispatcher.message(Command(SKILLS_COMMAND.command))
+async def show_skills(
+    message: Message,
+    skills_registry: SkillsRegistry,
+    telegram_allowed_chat_id: str,
+) -> None:
+    if not await _is_allowed(message, telegram_allowed_chat_id):
+        return
+    await skills_registry.reload()
+    skills = skills_registry.skills_catalogue
+    if not skills:
+        await _answer_rich(
+            message, "<h2>Skills catalogue</h2><p>No skills are available.</p>"
+        )
+        return
+
+    def entries() -> Iterator[str]:
+        for skill in skills:
+            for name in _escaped_text_segments(skill.name):
+                yield f"<h3>{name}</h3>"
+            for description in _escaped_text_segments(skill.description):
+                yield f"<p>{description}</p>"
+
+    await _answer_rich_entries(message, f"Skills catalogue ({len(skills)})", entries())
 
 
 @dispatcher.message(F.text.as_("text"))
@@ -192,9 +220,12 @@ async def run_telegram_bot(
     execution_repository: AgentExecutionRepository,
     message_repository: MessageRepository,
     running_agents: RunningAgents,
+    skills_registry: SkillsRegistry,
     telegram_allowed_chat_id: str,
 ) -> None:
-    await bot.set_my_commands([NEW_COMMAND, AGENTS_COMMAND, RUNNING_AGENTS_COMMAND])
+    await bot.set_my_commands(
+        [NEW_COMMAND, AGENTS_COMMAND, RUNNING_AGENTS_COMMAND, SKILLS_COMMAND]
+    )
     await dispatcher.start_polling(
         bot,
         close_bot_session=False,
@@ -204,5 +235,6 @@ async def run_telegram_bot(
         execution_repository=execution_repository,
         message_repository=message_repository,
         running_agents=running_agents,
+        skills_registry=skills_registry,
         telegram_allowed_chat_id=telegram_allowed_chat_id,
     )

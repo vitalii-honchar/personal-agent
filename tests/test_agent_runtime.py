@@ -52,9 +52,9 @@ async def test_runtime_returns_tool_results_to_model_and_stores_replayable_messa
         '---\nname: "sources & notes"\ndescription: "use <sources>"\n---\nDetails\n',
         encoding="utf-8",
     )
-    runtime = AgentFactory(model_client, SkillsRegistry(tmp_path), repositories).create(
-        AgentSpec("Research", "test-model")
-    )
+    runtime = AgentFactory(
+        model_client, SkillsRegistry([tmp_path]), repositories
+    ).create(AgentSpec("Research", "test-model"))
     conversation_id = uuid7()
     history = [
         Message(conversation_id, {"role": "user", "content": "Who is available?"})
@@ -96,9 +96,9 @@ async def test_runtime_limits_tool_rounds(model_client, repositories, tmp_path):
     model_client.responses.parse.return_value = response_with_output(
         tool_call("unregistered", "{}", "call_1")
     )
-    runtime = AgentFactory(model_client, SkillsRegistry(tmp_path), repositories).create(
-        AgentSpec("Research", "test-model")
-    )
+    runtime = AgentFactory(
+        model_client, SkillsRegistry([tmp_path]), repositories
+    ).create(AgentSpec("Research", "test-model"))
     runtime.max_recursion = 2
 
     with pytest.raises(RuntimeError, match="tool call limit"):
@@ -110,7 +110,9 @@ async def test_runtime_limits_tool_rounds(model_client, repositories, tmp_path):
 def test_factory_keeps_builtins_and_adds_distinct_dynamic_tools(
     model_client, repositories, tmp_path
 ):
-    runtime = AgentFactory(model_client, SkillsRegistry(tmp_path), repositories).create(
+    runtime = AgentFactory(
+        model_client, SkillsRegistry([tmp_path]), repositories
+    ).create(
         AgentSpec(
             "Research",
             "test-model",

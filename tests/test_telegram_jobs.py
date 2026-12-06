@@ -53,7 +53,9 @@ def telegram_update(bot, text, chat_id=100):
     )
 
 
-async def feed_message(bot, repositories, running_agents, text, chat_id=100):
+async def feed_message(
+    bot, repositories, running_agents, text, chat_id=100, *, skills_registry=None
+):
     await dispatcher.feed_update(
         bot,
         telegram_update(bot, text, chat_id),
@@ -62,6 +64,7 @@ async def feed_message(bot, repositories, running_agents, text, chat_id=100):
         execution_repository=repositories.execution_repository,
         message_repository=repositories.message_repository,
         running_agents=running_agents,
+        skills_registry=skills_registry,
         telegram_allowed_chat_id="100",
     )
 
@@ -99,7 +102,9 @@ async def test_telegram_messages_are_queued_and_new_resets_the_active_conversati
     assert new.agent_execution_id is None
 
 
-@pytest.mark.parametrize("text", ["Message", "/new", "/agents", "/running_agents"])
+@pytest.mark.parametrize(
+    "text", ["Message", "/new", "/agents", "/running_agents", "/skills"]
+)
 async def test_telegram_denies_commands_and_messages_from_other_chats(
     repositories, telegram, text
 ):
@@ -149,6 +154,38 @@ async def test_agents_command_splits_long_lists(repositories, telegram):
     assert all(reply.startswith("<h2>Saved agents (3)</h2><ul>") for reply in replies)
     assert "".join(replies).count("&amp;") == len(names[0])
     assert f"<li>{ORCHESTRATOR}</li><li>{names[1]}</li>" in replies[-1]
+
+
+async def test_skills_command_reloads_catalogue_without_queueing_work(
+    repositories, telegram, tmp_path
+):
+    bot, request = telegram
+    registry = SkillsRegistry([tmp_path])
+    running = RunningAgents()
+
+    await feed_message(bot, repositories, running, "/skills", skills_registry=registry)
+
+    reply = request.await_args.args[1]
+    assert isinstance(reply, SendRichMessage)
+    html = reply.rich_message.html
+    assert html is not None
+    assert "No skills are available" in html
+    (tmp_path / "SKILL.md").write_text(
+        '---\nname: "research <&>"\ndescription: "Find <sources> & evidence"\n---\n'
+        "Skill instructions\n",
+        encoding="utf-8",
+    )
+
+    await feed_message(bot, repositories, running, "/skills", skills_registry=registry)
+
+    reply = request.await_args.args[1]
+    assert isinstance(reply, SendRichMessage)
+    html = reply.rich_message.html
+    assert html is not None
+    assert "research &lt;&amp;&gt;" in html
+    assert "Find &lt;sources&gt; &amp; evidence" in html
+    assert "Skill instructions" not in html
+    assert not await repositories.execution_repository.has_pending(ORCHESTRATOR)
 
 
 async def test_running_agents_command_displays_active_attempt_details(
@@ -258,7 +295,7 @@ async def test_worker_persists_retry_attempt_and_completes_dispatched_agent(
         executions,
         agents,
         messages,
-        AgentFactory(model, SkillsRegistry(tmp_path), repositories),
+        AgentFactory(model, SkillsRegistry([tmp_path]), repositories),
         running,
         poll_interval=0.01,
     )
@@ -299,7 +336,7 @@ async def test_failed_orchestrator_attempt_stays_pending_and_releases_the_agent(
         executions,
         repositories.agent_repository,
         repositories.message_repository,
-        AgentFactory(model, SkillsRegistry(tmp_path), repositories),
+        AgentFactory(model, SkillsRegistry([tmp_path]), repositories),
         running,
     )
     await running.try_start(ORCHESTRATOR)
@@ -330,6 +367,18 @@ async def test_application_starts_workers_and_delivers_a_reply(
     model = AsyncMock()
     model.__aenter__.return_value = model
     model.responses.parse.return_value = text_response("Hello from the agent")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("SKILLS_DIRS", raising=False)
+    (tmp_path / ".env").write_text(
+        "SKILLS_DIRS='[\"~/extra/skills\"]'\n", encoding="utf-8"
+    )
+    for directory, name in [(".agents/skills", "project"), ("extra/skills", "extra")]:
+        skills_dir = tmp_path / directory
+        skills_dir.mkdir(parents=True)
+        (skills_dir / "SKILL.md").write_text(
+            f"---\nname: {name}\ndescription: {name} skills\n---\n", encoding="utf-8"
+        )
     delivered = asyncio.Event()
     incoming = []
 
@@ -351,7 +400,10 @@ async def test_application_starts_workers_and_delivers_a_reply(
             "new",
             "agents",
             "running_agents",
+            "skills",
         ]
+        await dispatcher.feed_update(bot, telegram_update(bot, "/skills"), **context)
+        delivered.clear()
         await dispatcher.feed_update(bot, telegram_update(bot, "Hello"), **context)
         await delivered.wait()
 
@@ -361,12 +413,10 @@ async def test_application_starts_workers_and_delivers_a_reply(
     monkeypatch.setattr(dispatcher, "start_polling", poll)
     # Pydantic accepts the settings option and validation alias at runtime.
     settings = Settings(
-        _env_file=None,  # pyright: ignore[reportCallIssue]
         PERSONAL_AGENT_DB_PATH=str(tmp_path / "app.sqlite3"),  # pyright: ignore[reportCallIssue]
         openai_api_key="test-key",
         telegram_bot_token="123:fake",
         telegram_allowed_chat_id="100",
-        skills_dir=tmp_path / "skills",
     )
 
     async with asyncio.timeout(5):
@@ -375,7 +425,16 @@ async def test_application_starts_workers_and_delivers_a_reply(
     (acknowledgement,) = [
         method for method in incoming if isinstance(method, SendMessage)
     ]
-    (reply,) = [method for method in incoming if isinstance(method, SendRichMessage)]
+    catalogue, reply = [
+        method for method in incoming if isinstance(method, SendRichMessage)
+    ]
+    instructions = model.responses.parse.await_args.kwargs["instructions"]
     assert "Agent is working" in acknowledgement.text
+    assert catalogue.chat_id == 100
+    html = catalogue.rich_message.html
+    assert html is not None
+    for name in ("project", "extra"):
+        assert f"<h3>{name}</h3>" in html
+        assert f"<name>{name}</name>" in instructions
     assert reply.chat_id == 100
     assert reply.rich_message.markdown == "Hello from the agent"

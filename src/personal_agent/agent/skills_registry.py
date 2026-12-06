@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,33 +25,42 @@ class Skill:
 
 @dataclass
 class SkillsRegistry:
-    root_dir: Path
+    skills_dirs: list[Path] = field(
+        default_factory=lambda: [Path("~/.agents/skills"), Path(".agents/skills")]
+    )
     skills_catalogue: list[SkillSpec] = field(default_factory=list)
     skills: dict[str, Skill] = field(default_factory=dict)
 
     async def reload(self) -> None:
-        skills = await self._load_skills()
-        self.skills_catalogue = [skill.spec for skill in skills]
-        self.skills = {skill.spec.name: skill for skill in skills}
+        skills = await asyncio.to_thread(self._load_skills)
+        self.skills_catalogue = [skills[name].spec for name in sorted(skills)]
+        self.skills = skills
 
-    async def _load_skills(self) -> list[Skill]:
+    def _load_skills(self) -> dict[str, Skill]:
         def log_walk_error(error: OSError) -> None:
-            logger.error("Unable to scan skills under %s: %s", self.root_dir, error)
+            if not isinstance(error, FileNotFoundError):
+                logger.error("Unable to scan skills: %s", error)
 
-        def walk() -> list[Skill]:
-            skills = []
-            for directory, _, filenames in os.walk(
-                self.root_dir, onerror=log_walk_error
+        skills: dict[str, Skill] = {}
+        for skills_dir in self.skills_dirs:
+            root = skills_dir.expanduser().absolute()
+            visited: set[Path] = set()
+            for directory, subdirectories, filenames in root.walk(
+                on_error=log_walk_error, follow_symlinks=True
             ):
+                target = directory.resolve()
+                if target in visited:
+                    subdirectories.clear()
+                    continue
+                visited.add(target)
+                subdirectories.sort()
                 if SKILL_FILENAME not in filenames:
                     continue
-                skill = self._load_skill(Path(directory).absolute() / SKILL_FILENAME)
+                skill = self._load_skill(directory / SKILL_FILENAME)
                 if skill is not None:
-                    skills.append(skill)
+                    skills[skill.spec.name] = skill
 
-            return skills
-
-        return await asyncio.to_thread(walk)
+        return skills
 
     def _load_skill(self, path: Path) -> Skill | None:
         try:

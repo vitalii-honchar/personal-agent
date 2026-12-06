@@ -19,8 +19,17 @@ Unsent replies are available after a restart. If Telegram accepts a reply and th
 process stops before saving completion, the next delivery attempt can send it again.
 
 At startup the bot replaces its default Telegram command menu with `/new`,
-`/agents`, and `/running_agents`. Use `/new` to start a conversation, `/agents`
-to list saved agents by name, and `/running_agents` to see active executions.
+`/agents`, `/running_agents`, and `/skills`. Use `/new` to start a conversation,
+`/agents` to list saved agents, `/running_agents` to see active executions, and
+`/skills` to browse the available skill names and descriptions.
+
+The skills registry scans `~/.agents/skills` and `.agents/skills` by default.
+Set `SKILLS_DIRS` in `.env` to a JSON list to add directories after the defaults.
+When two skills share a name, the one from the later directory takes precedence.
+
+```dotenv
+SKILLS_DIRS='["~/.codex/skills", "test-runtime/skills"]'
+```
 
 Use `execute_agent` with a saved agent name to queue a delegated run.
 Use `get_agent_execution` with the returned execution ID to read its status and result.
