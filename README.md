@@ -42,8 +42,13 @@ Pylance use the shared `[tool.pyright]` configuration in `pyproject.toml`.
 
 ## Tests
 
-Run `uv run --locked pytest` from the repository root. The suite uses temporary
-SQLite databases and simulated OpenAI and Telegram calls, so it runs without
-API credentials. Pytest reports missing lines and branches across
-`src/personal_agent`, including migrations, and fails below 80.01% combined
-coverage.
+Run `uv run --locked pytest` from the repository root. The tests in
+`tests/unittests` use temporary SQLite databases and simulated OpenAI and Telegram
+calls, so they run without API credentials. Pytest reports missing lines and
+branches across `src/personal_agent`, including migrations, and fails below
+80.01% combined coverage.
+
+Run the live orchestrator eval with `uv run --locked pytest -m eval --no-cov`.
+It uses `OPENAI_API_KEY` from the environment or `.env`, starts the app with a
+temporary SQLite database and simulated Telegram, and checks the persisted
+history of a two-turn conversation.

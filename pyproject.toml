@@ -47,7 +47,8 @@ typeCheckingMode = "standard"
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "--cov --cov-report=term-missing"
+addopts = "-m 'not eval' --cov --cov-report=term-missing"
+markers = ["eval: run the application against the configured OpenAI model"]
 
 [tool.coverage.run]
 source = ["src/personal_agent"]
