@@ -138,3 +138,7 @@ async def serve_inspector(server: InspectorServer) -> None:
         server.should_exit = True
         await serving
         raise
+
+
+if __name__ == "__main__":
+    main()
