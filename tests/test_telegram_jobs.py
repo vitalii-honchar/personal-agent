@@ -182,8 +182,8 @@ async def test_skills_command_reloads_catalogue_without_queueing_work(
     assert isinstance(reply, SendRichMessage)
     html = reply.rich_message.html
     assert html is not None
-    assert "research &lt;&amp;&gt;" in html
-    assert "Find &lt;sources&gt; &amp; evidence" in html
+    assert "<ul><li>research &lt;&amp;&gt;</li></ul>" in html
+    assert "Find &lt;sources&gt; &amp; evidence" not in html
     assert "Skill instructions" not in html
     assert not await repositories.execution_repository.has_pending(ORCHESTRATOR)
 
@@ -434,7 +434,7 @@ async def test_application_starts_workers_and_delivers_a_reply(
     html = catalogue.rich_message.html
     assert html is not None
     for name in ("project", "extra"):
-        assert f"<h3>{name}</h3>" in html
+        assert f"<li>{name}</li>" in html
         assert f"<name>{name}</name>" in instructions
     assert reply.chat_id == 100
     assert reply.rich_message.markdown == "Hello from the agent"

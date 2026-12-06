@@ -21,7 +21,7 @@ process stops before saving completion, the next delivery attempt can send it ag
 At startup the bot replaces its default Telegram command menu with `/new`,
 `/agents`, `/running_agents`, and `/skills`. Use `/new` to start a conversation,
 `/agents` to list saved agents, `/running_agents` to see active executions, and
-`/skills` to browse the available skill names and descriptions.
+`/skills` to list available skills by name.
 
 The skills registry scans `~/.agents/skills` and `.agents/skills` by default.
 Set `SKILLS_DIRS` in `.env` to a JSON list to add directories after the defaults.

@@ -174,14 +174,14 @@ async def show_skills(
         )
         return
 
-    def entries() -> Iterator[str]:
-        for skill in skills:
-            for name in _escaped_text_segments(skill.name):
-                yield f"<h3>{name}</h3>"
-            for description in _escaped_text_segments(skill.description):
-                yield f"<p>{description}</p>"
-
-    await _answer_rich_entries(message, f"Skills catalogue ({len(skills)})", entries())
+    entries = (
+        f"<li>{name}</li>"
+        for skill in skills
+        for name in _escaped_text_segments(skill.name)
+    )
+    await _answer_rich_entries(
+        message, f"Skills catalogue ({len(skills)})", entries, bullet_list=True
+    )
 
 
 @dispatcher.message(F.text.as_("text"))
