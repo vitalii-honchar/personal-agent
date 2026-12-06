@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% set title = 'Running agents' %}
+{% set section = 'running' %}
+
+{% block content %}
+<header class="page-header">
+  <h1>Running agents</h1>
+  <p>Current execution attempts. Refreshes every three seconds.</p>
+</header>
+<section aria-label="Current execution attempts"
+         hx-get="{{ request.url_for('running_agent_activity') }}"
+         hx-trigger="every 3s">
+  {% include 'agent-activity.html' %}
+</section>
+{% endblock %}

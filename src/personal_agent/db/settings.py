@@ -1,6 +1,4 @@
-from pathlib import Path
-
-from pydantic import Field, SecretStr
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,10 +13,3 @@ class DatabaseSettings(BaseSettings):
         default="personal-agent.sqlite3",
         validation_alias="PERSONAL_AGENT_DB_PATH",
     )
-
-
-class Settings(DatabaseSettings):
-    telegram_bot_token: SecretStr
-    telegram_allowed_chat_id: str
-    openai_api_key: SecretStr
-    skills_dirs: list[Path] = Field(default_factory=list)

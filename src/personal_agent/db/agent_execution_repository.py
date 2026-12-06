@@ -49,6 +49,20 @@ class AgentExecutionRepository:
             row = (await connection.execute(statement)).mappings().one_or_none()
             return _execution(row) if row is not None else None
 
+    async def find_by_conversation(
+        self, conversation_id: UUID, *, offset: int, limit: int
+    ) -> list[AgentExecution]:
+        statement = (
+            select(executions)
+            .where(executions.c.conversation_id == str(conversation_id))
+            .order_by(executions.c.sequence.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(statement)).mappings()
+            return [_execution(row) for row in rows]
+
     async def has_pending(self, agent_name: str) -> bool:
         statement = select(
             exists().where(

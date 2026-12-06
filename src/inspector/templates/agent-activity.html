@@ -1,0 +1,20 @@
+{% from 'macros.html' import timestamp %}
+{% if agents %}
+  <ul class="record-list">
+    {% for agent in agents %}
+      <li class="record">
+        <div class="record-main">
+          <strong>{{ agent.name }}</strong>
+          <code>{{ agent.execution_id }}</code>
+        </div>
+        <div class="record-meta">
+          <span class="status status-active">Running</span>
+          {{ timestamp(agent.started_at) }}
+          <span>{{ agent.retries }} {{ 'retry' if agent.retries == 1 else 'retries' }}</span>
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="empty">No agents are currently running.</p>
+{% endif %}

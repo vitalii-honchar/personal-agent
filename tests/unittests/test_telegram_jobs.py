@@ -11,6 +11,7 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.exceptions import TelegramAPIError
 from aiogram.methods import SendMessage, SendRichMessage, SetMyCommands
 from aiogram.types import Update
+from httpx2 import ASGITransport, AsyncClient
 
 from personal_agent.agent.agent_factory import AgentFactory
 from personal_agent.agent.agent_service import AgentService
@@ -364,8 +365,8 @@ async def test_failed_orchestrator_attempt_stays_pending_and_releases_the_agent(
 async def test_application_starts_workers_and_delivers_a_reply(
     tmp_path, telegram, text_response, monkeypatch
 ):
-    from personal_agent import personal_agent as app
-    from personal_agent.settings import Settings
+    from app import main as app
+    from app.settings import Settings
 
     bot, request = telegram
     model = AsyncMock()
@@ -384,18 +385,22 @@ async def test_application_starts_workers_and_delivers_a_reply(
             f"---\nname: {name}\ndescription: {name} skills\n---\n", encoding="utf-8"
         )
     delivered = asyncio.Event()
+    inspected = asyncio.Event()
     incoming = []
 
     async def accept_request(_bot, method, **_kwargs):
         incoming.append(method)
-        if isinstance(method, SendRichMessage):
+        if isinstance(method, SendRichMessage) and method.rich_message.markdown:
             delivered.set()
         return True
 
-    async def poll(polling_bot, *, close_bot_session, handle_as_tasks, **context):
+    async def poll(
+        polling_bot, *, close_bot_session, handle_as_tasks, handle_signals, **context
+    ):
         assert polling_bot is bot
         assert close_bot_session is False
         assert handle_as_tasks is False
+        assert handle_signals is False
         (registration,) = incoming
         assert isinstance(registration, SetMyCommands)
         assert registration.scope is None
@@ -407,14 +412,27 @@ async def test_application_starts_workers_and_delivers_a_reply(
             "skills",
         ]
         await dispatcher.feed_update(bot, telegram_update(bot, "/skills"), **context)
-        delivered.clear()
         await dispatcher.feed_update(bot, telegram_update(bot, "Hello"), **context)
+        await inspected.wait()
+
+    async def serve(server):
         await delivered.wait()
+        async with AsyncClient(
+            transport=ASGITransport(app=server.config.app), base_url="http://localhost"
+        ) as client:
+            response = await client.get("/")
+            assert response.status_code == 200
+            assert "/conversations/" in response.text
+            assert "extra" in (await client.get("/skills")).text
+        inspected.set()
+        while not server.should_exit:
+            await asyncio.sleep(0.01)
 
     request.side_effect = accept_request
     monkeypatch.setattr(app, "AsyncOpenAI", lambda *, api_key: model)
     monkeypatch.setattr(app, "Bot", lambda *, token: bot)
     monkeypatch.setattr(dispatcher, "start_polling", poll)
+    monkeypatch.setattr(app.Server, "serve", serve)
     # Pydantic accepts the settings option and validation alias at runtime.
     settings = Settings(
         PERSONAL_AGENT_DB_PATH=str(tmp_path / "app.sqlite3"),  # pyright: ignore[reportCallIssue]
@@ -442,3 +460,39 @@ async def test_application_starts_workers_and_delivers_a_reply(
         assert f"<name>{name}</name>" in instructions
     assert reply.chat_id == 100
     assert reply.rich_message.markdown == "Hello from the agent"
+
+
+async def test_application_stops_telegram_polling_when_inspector_exits(
+    tmp_path, telegram, monkeypatch
+):
+    from app import main as app
+    from app.settings import Settings
+
+    bot, _ = telegram
+    polling = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def poll(**_kwargs):
+        polling.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    async def serve(_server):
+        await polling.wait()
+
+    monkeypatch.setattr(dispatcher, "_polling", poll)
+    monkeypatch.setattr(app, "Bot", lambda *, token: bot)
+    monkeypatch.setattr(app.Server, "serve", serve)
+    settings = Settings(
+        PERSONAL_AGENT_DB_PATH=str(tmp_path / "app.sqlite3"),  # pyright: ignore[reportCallIssue]
+        openai_api_key="test-key",
+        telegram_bot_token="123:fake",
+        telegram_allowed_chat_id="100",
+    )
+
+    async with asyncio.timeout(5):
+        await app.run(settings)
+
+    assert stopped.is_set()

@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% set title = 'Conversation not found' %}
+{% set section = 'conversations' %}
+
+{% block content %}
+<header class="page-header">
+  <a class="back-link" href="{{ request.url_for('conversation_index') }}">← Conversations</a>
+  <h1>Conversation not found</h1>
+</header>
+{% endblock %}

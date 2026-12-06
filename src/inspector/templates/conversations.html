@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import conversation_name, conversation_status, pagination, timestamp %}
+{% set title = 'Conversations' %}
+{% set section = 'conversations' %}
+
+{% block content %}
+<header class="page-header">
+  <h1>Conversations</h1>
+  <p>Browse Telegram conversations and delegated agent work.</p>
+</header>
+{% if conversations %}
+  <ul class="record-list">
+    {% for conversation in conversations %}
+      <li>
+        <a class="record" href="{{ request.url_for('conversation_detail', conversation_id=conversation.id) }}">
+          <div class="record-main">
+            <strong>{{ conversation_name(conversation) }}</strong>
+            <code>{{ conversation.id }}</code>
+          </div>
+          <div class="record-meta">
+            {{ conversation_status(conversation) }}
+            {{ timestamp(conversation.started_at) }}
+          </div>
+          <span class="record-arrow" aria-hidden="true">→</span>
+        </a>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="empty">No conversations on this page.</p>
+{% endif %}
+{{ pagination(page, has_next) }}
+{% endblock %}

@@ -16,6 +16,20 @@ class MessageRepository:
     async def find_by_execution_ids(
         self, conversation_id: UUID, execution_ids: list[UUID]
     ) -> list[Message]:
+        by_execution = await self.find_grouped_by_execution_ids(
+            conversation_id, execution_ids
+        )
+        return [
+            message
+            for execution_id in execution_ids
+            for message in by_execution.get(execution_id, [])
+        ]
+
+    async def find_grouped_by_execution_ids(
+        self, conversation_id: UUID, execution_ids: list[UUID]
+    ) -> dict[UUID, list[Message]]:
+        if not execution_ids:
+            return {}
         statement = (
             select(messages)
             .where(
@@ -25,10 +39,10 @@ class MessageRepository:
             )
             .order_by(messages.c.id)
         )
-        by_execution: dict[str, list[Message]] = defaultdict(list)
+        by_execution: dict[UUID, list[Message]] = defaultdict(list)
         async with self._engine.connect() as connection:
             for row in (await connection.execute(statement)).mappings():
-                by_execution[row["execution_id"]].append(
+                by_execution[UUID(row["execution_id"])].append(
                     Message(
                         id=UUID(row["id"]),
                         conversation_id=conversation_id,
@@ -36,11 +50,7 @@ class MessageRepository:
                         created_at=datetime.fromisoformat(row["created_at"]),
                     )
                 )
-        return [
-            message
-            for execution_id in execution_ids
-            for message in by_execution[str(execution_id)]
-        ]
+        return by_execution
 
     async def save_all(
         self,

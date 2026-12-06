@@ -1,6 +1,17 @@
 # Personal Agent
 
-Run the Telegram bot and both background jobs with `uv run --env-file .env personal-agent`.
+Run the Telegram bot, both background jobs, and the web inspector with
+`uv run --env-file .env personal-agent`.
+
+Open [Agent Inspector](http://127.0.0.1:8000) to browse Telegram and delegated
+conversations, inspect stored messages and tool payloads, read loaded skills, and
+watch running agents. The running-agent view refreshes every three seconds.
+The inspector is read-only and serves from localhost without authentication.
+Set `INSPECTOR_PORT` in `.env` to change the port.
+
+`src/app` shares a SQLite database and the in-memory registries between the
+Telegram runtime in `src/personal_agent` and the FastAPI and htmx views in
+`src/inspector`.
 
 Startup applies the SQLite schema and upserts the agent named `orchestrator`.
 The base migration requires a fresh SQLite database.
@@ -45,7 +56,7 @@ Pylance use the shared `[tool.pyright]` configuration in `pyproject.toml`.
 Run `uv run --locked pytest` from the repository root. The tests in
 `tests/unittests` use temporary SQLite databases and simulated OpenAI and Telegram
 calls, so they run without API credentials. Pytest reports missing lines and
-branches across `src/personal_agent`, including migrations, and fails below
+branches across `src`, including migrations, and fails below
 80.01% combined coverage.
 
 Run the live orchestrator eval with `uv run --locked pytest -m eval --no-cov`.

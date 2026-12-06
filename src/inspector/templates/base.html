@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}'>
+  <title>{{ title }} · Agent Inspector</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{{ request.url_for('static', path='inspector.css') }}">
+  <script defer src="{{ request.url_for('static', path='htmx-2.0.11.min.js') }}" integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg"></script>
+</head>
+<body hx-boost="true">
+  <aside class="sidebar">
+    <a class="brand" href="{{ request.url_for('conversation_index') }}">Agent Inspector</a>
+    <nav aria-label="Inspector">
+      {% for key, label, route in [
+        ('conversations', 'Conversations', 'conversation_index'),
+        ('skills', 'Loaded skills', 'skills_index'),
+        ('running', 'Running agents', 'running_agent_index')
+      ] %}
+        <a href="{{ request.url_for(route) }}"{% if section == key %} aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+  </aside>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

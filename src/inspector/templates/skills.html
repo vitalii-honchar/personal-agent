@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% set title = 'Loaded skills' %}
+{% set section = 'skills' %}
+
+{% block content %}
+<header class="page-header">
+  <h1>Loaded skills</h1>
+  <p>{{ skills | length }} skills in the runtime registry.</p>
+</header>
+{% if skills %}
+  <ul class="record-list">
+    {% for skill in skills %}
+      <li>
+        <details class="skill">
+          <summary>
+            <strong>{{ skill.spec.name }}</strong>
+            <span>{{ skill.spec.description }}</span>
+          </summary>
+          <div class="skill-body">
+            <code>{{ skill.spec.location }}</code>
+            <pre>{{ skill.instructions }}</pre>
+          </div>
+        </details>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="empty">No skills are loaded.</p>
+{% endif %}
+{% endblock %}

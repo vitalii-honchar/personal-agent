@@ -1,0 +1,33 @@
+{% macro timestamp(value) %}
+  <time datetime="{{ value.isoformat() }}">{{ value.strftime('%Y-%m-%d · %H:%M:%S %Z') }}</time>
+{% endmacro %}
+
+{% macro pagination(page, has_next) %}
+  {% if page > 1 or has_next %}
+    <nav class="pagination" aria-label="Pagination">
+      {% if page > 1 %}<a href="?page={{ page - 1 }}">← Newer</a>{% endif %}
+      <span>Page {{ page }}</span>
+      {% if has_next %}<a href="?page={{ page + 1 }}">Older →</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endmacro %}
+
+{% macro conversation_status(conversation) %}
+  {% if conversation.ended_at %}
+    <span class="status">Closed</span>
+  {% elif conversation.conversation_type == 'main' %}
+    <span class="status status-active">Open</span>
+  {% else %}
+    <span class="status">Delegated</span>
+  {% endif %}
+{% endmacro %}
+
+{% macro conversation_name(conversation) %}
+  {%- if conversation.conversation_type == 'agent' -%}
+    Agent conversation
+  {%- elif conversation.chat_id is not none -%}
+    Telegram chat {{ conversation.chat_id }}
+  {%- else -%}
+    Main conversation
+  {%- endif -%}
+{% endmacro %}

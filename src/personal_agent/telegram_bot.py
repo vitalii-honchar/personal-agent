@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import Iterable, Iterator
 from html import escape
@@ -211,20 +212,36 @@ async def run_telegram_bot(
     running_agents: RunningAgents,
     skills_registry: SkillsRegistry,
     telegram_allowed_chat_id: str,
+    *,
+    handle_signals: bool = True,
 ) -> None:
     await bot.set_my_commands(
         [NEW_COMMAND, AGENTS_COMMAND, RUNNING_AGENTS_COMMAND, SKILLS_COMMAND]
     )
-    await dispatcher.start_polling(
-        bot,
-        close_bot_session=False,
-        handle_as_tasks=False,
-        agent_repository=agent_repository,
-        conversation_repository=conversation_repository,
-        agent_service=AgentService(
-            conversation_repository, execution_repository, message_repository
+    polling = asyncio.create_task(
+        dispatcher.start_polling(
+            bot,
+            close_bot_session=False,
+            handle_as_tasks=False,
+            handle_signals=handle_signals,
+            agent_repository=agent_repository,
+            conversation_repository=conversation_repository,
+            agent_service=AgentService(
+                conversation_repository, execution_repository, message_repository
+            ),
+            running_agents=running_agents,
+            skills_registry=skills_registry,
+            telegram_allowed_chat_id=telegram_allowed_chat_id,
         ),
-        running_agents=running_agents,
-        skills_registry=skills_registry,
-        telegram_allowed_chat_id=telegram_allowed_chat_id,
     )
+    try:
+        await asyncio.shield(polling)
+    except asyncio.CancelledError:
+        if not polling.done():
+            try:
+                await dispatcher.stop_polling()
+            except RuntimeError:
+                # Polling has not started yet.
+                polling.cancel()
+        await asyncio.gather(polling, return_exceptions=True)
+        raise

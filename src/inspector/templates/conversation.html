@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import conversation_name, conversation_status, pagination, timestamp %}
+{% set title = 'Conversation' %}
+{% set section = 'conversations' %}
+
+{% block content %}
+<header class="page-header">
+  <a class="back-link" href="{{ request.url_for('conversation_index') }}">← Conversations</a>
+  <h1>{{ conversation_name(conversation) }}</h1>
+  <code class="identifier">{{ conversation.id }}</code>
+  <div class="detail-meta">
+    {{ conversation_status(conversation) }}
+    <span>Started {{ timestamp(conversation.started_at) }}</span>
+    {% if conversation.ended_at %}<span>Closed {{ timestamp(conversation.ended_at) }}</span>{% endif %}
+  </div>
+</header>
+<h2 class="section-title">Executions</h2>
+{% for execution in executions %}
+  <article class="execution" id="execution-{{ execution.id }}">
+    <header class="execution-header">
+      <div class="record-main">
+        <h3>{{ execution.agent_name }}</h3>
+        <code>{{ execution.id }}</code>
+      </div>
+      <div class="record-meta">
+        <span class="status">{{ execution.state }}</span>
+        {{ timestamp(execution.created_at) }}
+      </div>
+    </header>
+    {% for message in history.get(execution.id, []) %}
+      {% set payload = message.payload %}
+      {% set label = payload.get('role') or payload.get('type', 'event') %}
+      <div class="event">
+        <header class="event-header">
+          <strong>{{ label | replace('_', ' ') }}</strong>
+          {{ timestamp(message.created_at) }}
+        </header>
+        {% if payload.content is string %}
+          <div class="message-text">{{ payload.content }}</div>
+        {% elif payload.type == 'message' %}
+          {% for item in payload.content if item.type == 'output_text' or item.type == 'refusal' %}
+            <div class="message-text">{{ item.text if item.type == 'output_text' else item.refusal }}</div>
+          {% endfor %}
+        {% endif %}
+        <details>
+          <summary>{% if payload.name %}{{ payload.name }} · {% endif %}Message payload</summary>
+          <pre>{{ payload | tojson(indent=2) }}</pre>
+        </details>
+      </div>
+    {% else %}
+      <p class="event">No messages recorded for this execution.</p>
+    {% endfor %}
+    {% if execution.result is not none %}
+      <details class="execution-result">
+        <summary>Execution result</summary>
+        <pre>{{ execution.result | tojson(indent=2) }}</pre>
+      </details>
+    {% endif %}
+  </article>
+{% else %}
+  <p class="empty">No executions on this page.</p>
+{% endfor %}
+{{ pagination(page, has_next) }}
+{% endblock %}
