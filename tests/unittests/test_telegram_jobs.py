@@ -320,10 +320,7 @@ async def test_worker_persists_retry_attempt_and_completes_dispatched_agent(
     assert stored.executed_at > previous_attempt
     assert stored.retries == 1
     assert stored.result == {"text": "Found it"}
-    assert all(
-        tool["type"] == "function"
-        for tool in model.responses.parse.await_args.kwargs["tools"]
-    )
+    assert {"type": "web_search"} in model.responses.parse.await_args.kwargs["tools"]
     assert await executions.get(busy.id) == busy
     assert await running.snapshot() == []
     (reply,) = await messages.find_by_execution_ids(conversation.id, [execution.id])

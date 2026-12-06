@@ -62,9 +62,7 @@ class AgentExecutionJob:
         history = await self.message_repository.find_by_execution_ids(
             execution.conversation_id, execution_ids
         )
-        runtime = self.agent_factory.create(
-            agent.spec, web_search=agent.name == ORCHESTRATOR
-        )
+        runtime = self.agent_factory.create(agent.spec)
         if execution.executed_at is not None:
             execution.retries += 1
         started_at = datetime.now(UTC)

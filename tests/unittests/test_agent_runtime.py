@@ -69,7 +69,10 @@ async def test_runtime_returns_tool_results_to_model_and_stores_replayable_messa
     assert initial["store"] is False
     assert "sources &amp; notes" in initial["instructions"]
     assert "use &lt;sources&gt;" in initial["instructions"]
-    assert all(tool["strict"] for tool in initial["tools"])
+    assert {"type": "web_search"} in initial["tools"]
+    assert all(
+        tool["strict"] for tool in initial["tools"] if tool["type"] == "function"
+    )
     assert followup["input"][1:] == [
         message.payload for message in result.messages[:-1]
     ]

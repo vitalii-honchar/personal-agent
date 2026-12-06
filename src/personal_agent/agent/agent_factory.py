@@ -52,9 +52,7 @@ class AgentFactory:
     skills_registry: SkillsRegistry
     deps: AgentDeps
 
-    def create(
-        self, spec: AgentSpec, *, web_search: bool = False
-    ) -> Agent[AgentDeps, TextReply]:
+    def create(self, spec: AgentSpec) -> Agent[AgentDeps, TextReply]:
         builtins = [
             get_agents,
             get_agent,
@@ -80,5 +78,4 @@ class AgentFactory:
             skills_registry=self.skills_registry,
             deps=self.deps,
             output_type=TextReply,
-            web_search=web_search,
         )
