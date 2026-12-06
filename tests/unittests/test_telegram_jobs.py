@@ -13,6 +13,7 @@ from aiogram.methods import SendMessage, SendRichMessage, SetMyCommands
 from aiogram.types import Update
 
 from personal_agent.agent.agent_factory import AgentFactory
+from personal_agent.agent.agent_service import AgentService
 from personal_agent.agent.running_agents import RunningAgent, RunningAgents
 from personal_agent.agent.skills_registry import SkillsRegistry
 from personal_agent.domain.agent import (
@@ -61,8 +62,11 @@ async def feed_message(
         telegram_update(bot, text, chat_id),
         agent_repository=repositories.agent_repository,
         conversation_repository=repositories.conversation_repository,
-        execution_repository=repositories.execution_repository,
-        message_repository=repositories.message_repository,
+        agent_service=AgentService(
+            repositories.conversation_repository,
+            repositories.execution_repository,
+            repositories.message_repository,
+        ),
         running_agents=running_agents,
         skills_registry=skills_registry,
         telegram_allowed_chat_id="100",

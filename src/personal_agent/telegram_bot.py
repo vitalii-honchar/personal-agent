@@ -7,17 +7,13 @@ from aiogram.filters import Command
 from aiogram.methods import SendRichMessage
 from aiogram.types import BotCommand, InputRichMessage, Message
 
+from personal_agent.agent.agent_service import AgentService
 from personal_agent.agent.running_agents import RunningAgents
 from personal_agent.agent.skills_registry import SkillsRegistry
 from personal_agent.db.agent_execution_repository import AgentExecutionRepository
 from personal_agent.db.agent_repository import AgentRepository
 from personal_agent.db.conversation_repository import ConversationRepository
 from personal_agent.db.message_repository import MessageRepository
-from personal_agent.domain.agent import (
-    ORCHESTRATOR,
-    AgentExecution,
-)
-from personal_agent.domain.conversation import Message as DomainMessage
 
 logger = logging.getLogger(__name__)
 
@@ -189,22 +185,15 @@ async def chat(
     message: Message,
     text: str,
     conversation_repository: ConversationRepository,
-    execution_repository: AgentExecutionRepository,
-    message_repository: MessageRepository,
+    agent_service: AgentService,
     telegram_allowed_chat_id: str,
 ) -> None:
     if not await _is_allowed(message, telegram_allowed_chat_id):
         return
     conversation = await conversation_repository.get_or_create_active(message.chat.id)
-    user_message = DomainMessage(
-        conversation_id=conversation.id, payload={"role": "user", "content": text}
+    _, has_pending_work = await agent_service.queue_orchestrator_message(
+        conversation, text
     )
-    has_pending_work = await execution_repository.has_pending(ORCHESTRATOR)
-    execution = AgentExecution(agent_name=ORCHESTRATOR, conversation_id=conversation.id)
-    await execution_repository.save(execution)
-    await message_repository.save_all(execution.id, [user_message])
-    conversation.agent_execution_id = execution.id
-    await conversation_repository.save(conversation)
     if has_pending_work:
         await message.answer(
             "⏳ Your message is queued and will be processed after the current work."
@@ -232,8 +221,9 @@ async def run_telegram_bot(
         handle_as_tasks=False,
         agent_repository=agent_repository,
         conversation_repository=conversation_repository,
-        execution_repository=execution_repository,
-        message_repository=message_repository,
+        agent_service=AgentService(
+            conversation_repository, execution_repository, message_repository
+        ),
         running_agents=running_agents,
         skills_registry=skills_registry,
         telegram_allowed_chat_id=telegram_allowed_chat_id,

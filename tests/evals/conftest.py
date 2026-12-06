@@ -3,24 +3,25 @@ from collections.abc import AsyncIterator
 from contextlib import suppress
 from os import getenv
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import pytest
-from aiogram import Bot
-from aiogram.client.session.aiohttp import AiohttpSession
 from dotenv import dotenv_values
+from openai import AsyncOpenAI
 
-from personal_agent import personal_agent as app
+from personal_agent.agent.agent_factory import AgentFactory, seed_orchestrator
+from personal_agent.agent.agent_service import AgentService
+from personal_agent.agent.running_agents import RunningAgents
 from personal_agent.agent.skills_registry import SkillsRegistry
+from personal_agent.agent.tool.agent_tools import AgentDeps
+from personal_agent.db import init_db
 from personal_agent.db.agent_execution_repository import AgentExecutionRepository
+from personal_agent.db.agent_repository import AgentRepository
 from personal_agent.db.conversation_repository import ConversationRepository
 from personal_agent.db.message_repository import MessageRepository
-from personal_agent.settings import Settings
-from personal_agent.telegram_bot import dispatcher
+from personal_agent.domain.conversation import Conversation
+from personal_agent.job.agent_execution_job import AgentExecutionJob
 
 from .chat import EvalChat
-
-CHAT_ID = 100
 
 
 @pytest.fixture
@@ -32,49 +33,42 @@ async def orchestrator(
         pytest.fail("Set OPENAI_API_KEY in the environment or .env to run live evals")
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(app, "SkillsRegistry", lambda: SkillsRegistry(skills_dirs=[]))
-    monkeypatch.setattr(AiohttpSession, "make_request", AsyncMock(return_value=True))
-    ready = asyncio.get_running_loop().create_future()
-
-    async def poll(
-        bot: Bot,
-        *,
-        conversation_repository: ConversationRepository,
-        execution_repository: AgentExecutionRepository,
-        message_repository: MessageRepository,
-        **_context: object,
-    ) -> None:
-        ready.set_result(
-            EvalChat(
-                bot,
-                CHAT_ID,
-                conversation_repository,
-                execution_repository,
-                message_repository,
+    async with (
+        init_db(tmp_path / "eval.sqlite3") as engine,
+        AsyncOpenAI(api_key=api_key) as client,
+    ):
+        repositories = AgentDeps(
+            AgentRepository(engine),
+            AgentExecutionRepository(engine),
+            ConversationRepository(engine),
+            MessageRepository(engine),
+        )
+        await seed_orchestrator(repositories.agent_repository)
+        conversation = Conversation()
+        await repositories.conversation_repository.save(conversation)
+        agent_service = AgentService(
+            repositories.conversation_repository,
+            repositories.execution_repository,
+            repositories.message_repository,
+        )
+        worker = AgentExecutionJob(
+            execution_repository=repositories.execution_repository,
+            agent_repository=repositories.agent_repository,
+            message_repository=repositories.message_repository,
+            agent_factory=AgentFactory(
+                client, SkillsRegistry(skills_dirs=[]), repositories
+            ),
+            running_agents=RunningAgents(),
+        )
+        task = asyncio.create_task(worker.run())
+        try:
+            yield EvalChat(
+                conversation,
+                agent_service,
+                repositories.execution_repository,
+                repositories.message_repository,
             )
-        )
-        await asyncio.Event().wait()
-
-    monkeypatch.setattr(dispatcher, "start_polling", poll)
-    settings = Settings(
-        PERSONAL_AGENT_DB_PATH=str(tmp_path / "eval.sqlite3"),  # pyright: ignore[reportCallIssue]
-        telegram_bot_token="123:eval",
-        telegram_allowed_chat_id=str(CHAT_ID),
-        openai_api_key=api_key,
-        skills_dirs=[],
-    )
-    application = asyncio.create_task(app.run(settings))
-    try:
-        done, _ = await asyncio.wait(
-            (ready, application), timeout=10, return_when=asyncio.FIRST_COMPLETED
-        )
-        if application in done:
-            await application
-            pytest.fail("Application exited before the eval chat was ready")
-        if ready not in done:
-            pytest.fail("Application startup timed out")
-        yield ready.result()
-    finally:
-        application.cancel()
-        with suppress(asyncio.CancelledError):
-            await application
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task

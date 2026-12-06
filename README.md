@@ -49,6 +49,6 @@ branches across `src/personal_agent`, including migrations, and fails below
 80.01% combined coverage.
 
 Run the live orchestrator eval with `uv run --locked pytest -m eval --no-cov`.
-It uses `OPENAI_API_KEY` from the environment or `.env`, starts the app with a
-temporary SQLite database and simulated Telegram, and checks the persisted
-history of a two-turn conversation.
+It uses `OPENAI_API_KEY` from the environment or `.env`, runs the agent executor
+against a temporary SQLite database, and checks the persisted history of a
+two-turn conversation.
