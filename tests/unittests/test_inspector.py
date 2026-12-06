@@ -6,7 +6,13 @@ from httpx2 import ASGITransport, AsyncClient
 
 from personal_agent.agent.running_agents import RunningAgent, RunningAgents
 from personal_agent.agent.skills_registry import SkillsRegistry
-from personal_agent.domain.agent import ORCHESTRATOR, AgentExecution
+from personal_agent.domain.agent import (
+    ORCHESTRATOR,
+    Agent,
+    AgentExecution,
+    AgentSpec,
+    DynamicToolSpec,
+)
 from personal_agent.domain.conversation import Conversation, ConversationType, Message
 
 
@@ -22,6 +28,7 @@ async def inspector(repositories, tmp_path):
         repositories.message_repository,
         registry,
         running_agents,
+        agents=repositories.agent_repository,
     )
     async with AsyncClient(
         transport=ASGITransport(app=web_app), base_url="http://localhost"
@@ -75,6 +82,40 @@ async def test_inspector_browses_closed_and_delegated_conversations(
     assert "<script>alert(1)</script>" not in detail.text
     assert "Saved result" not in (await client.get(f"/conversations/{active.id}")).text
     assert (await client.get(f"/conversations/{uuid7()}")).status_code == 404
+
+
+async def test_inspector_lists_saved_agents(inspector, repositories):
+    client, _, _ = inspector
+    agent = Agent(
+        name="archive-researcher",
+        spec=AgentSpec(
+            instructions="Review <primary> sources.",
+            model="test-model",
+            tools=[
+                DynamicToolSpec(
+                    name="search_archive",
+                    description="Find archival records",
+                    parameters={},
+                    cmd=["search-archive"],
+                )
+            ],
+        ),
+    )
+    await repositories.agent_repository.save(agent)
+
+    page = await client.get("/agents")
+    assert page.status_code == 200
+    for content in (
+        ORCHESTRATOR,
+        "archive-researcher",
+        "test-model",
+        str(agent.id),
+        "Review &lt;primary&gt; sources.",
+        "search_archive",
+    ):
+        assert content in page.text
+    assert page.text.index("archive-researcher") < page.text.index(ORCHESTRATOR)
+    assert 'href="http://localhost/agents" aria-current="true"' in page.text
 
 
 async def test_inspector_reads_loaded_skills_and_live_agent_snapshots(inspector):

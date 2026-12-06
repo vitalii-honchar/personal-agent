@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% set title = 'Agents' %}
+{% set section = 'agents' %}
+
+{% block content %}
+<header class="page-header">
+  <h1>Agents</h1>
+</header>
+{% if agents %}
+  <ul class="record-list">
+    {% for agent in agents %}
+      <li>
+        <details class="record-details">
+          <summary>
+            <strong>{{ agent.name }}</strong>
+            <span>{{ agent.spec.model }}</span>
+          </summary>
+          <div class="record-details-body">
+            <div class="detail-meta">
+              <span>Agent ID <code>{{ agent.id }}</code></span>
+              <span>Configured tools {{ agent.spec.tools | map(attribute='name') | join(', ') or 'None' }}</span>
+            </div>
+            <pre>{{ agent.spec.instructions }}</pre>
+          </div>
+        </details>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="empty">No agents are saved.</p>
+{% endif %}
+{% endblock %}

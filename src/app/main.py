@@ -90,6 +90,7 @@ async def run_services(context: AppContext, bot: Bot, client: AsyncOpenAI) -> No
         repositories.message_repository,
         context.skills_registry,
         context.running_agents,
+        agents=repositories.agent_repository,
     )
     server = InspectorServer(
         Config(web_app, host="127.0.0.1", port=context.settings.inspector_port)

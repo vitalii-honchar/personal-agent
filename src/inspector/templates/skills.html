@@ -11,12 +11,12 @@
   <ul class="record-list">
     {% for skill in skills %}
       <li>
-        <details class="skill">
+        <details class="record-details">
           <summary>
             <strong>{{ skill.spec.name }}</strong>
             <span>{{ skill.spec.description }}</span>
           </summary>
-          <div class="skill-body">
+          <div class="record-details-body">
             <code>{{ skill.spec.location }}</code>
             <pre>{{ skill.instructions }}</pre>
           </div>

@@ -11,6 +11,7 @@ from fastapi.templating import Jinja2Templates
 from personal_agent.agent.running_agents import RunningAgents
 from personal_agent.agent.skills_registry import SkillsRegistry
 from personal_agent.db.agent_execution_repository import AgentExecutionRepository
+from personal_agent.db.agent_repository import AgentRepository
 from personal_agent.db.conversation_repository import ConversationRepository
 from personal_agent.db.message_repository import MessageRepository
 
@@ -27,6 +28,8 @@ def create_inspector(
     messages: MessageRepository,
     skills_registry: SkillsRegistry,
     running_agents: RunningAgents,
+    *,
+    agents: AgentRepository,
 ) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
@@ -78,6 +81,10 @@ def create_inspector(
                 skills_registry.skills.values(), key=lambda skill: skill.spec.name
             ),
         )
+
+    @app.get("/agents", response_class=HTMLResponse)
+    async def agent_index(request: Request) -> HTMLResponse:
+        return _render(request, "agents.html", agents=await agents.find_all())
 
     @app.get("/running-agents", response_class=HTMLResponse)
     async def running_agent_index(request: Request) -> HTMLResponse:
