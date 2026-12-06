@@ -320,6 +320,10 @@ async def test_worker_persists_retry_attempt_and_completes_dispatched_agent(
     assert stored.executed_at > previous_attempt
     assert stored.retries == 1
     assert stored.result == {"text": "Found it"}
+    assert all(
+        tool["type"] == "function"
+        for tool in model.responses.parse.await_args.kwargs["tools"]
+    )
     assert await executions.get(busy.id) == busy
     assert await running.snapshot() == []
     (reply,) = await messages.find_by_execution_ids(conversation.id, [execution.id])
@@ -371,7 +375,11 @@ async def test_application_starts_workers_and_delivers_a_reply(
     bot, request = telegram
     model = AsyncMock()
     model.__aenter__.return_value = model
-    model.responses.parse.return_value = text_response("Hello from the agent")
+    cited_reply = (
+        "Python 3.14.0 was released on October 7, 2025 "
+        "([Python.org](https://www.python.org/downloads/release/python-3140/))."
+    )
+    model.responses.parse.return_value = text_response(cited_reply)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("SKILLS_DIRS", raising=False)
@@ -412,7 +420,9 @@ async def test_application_starts_workers_and_delivers_a_reply(
             "skills",
         ]
         await dispatcher.feed_update(bot, telegram_update(bot, "/skills"), **context)
-        await dispatcher.feed_update(bot, telegram_update(bot, "Hello"), **context)
+        await dispatcher.feed_update(
+            bot, telegram_update(bot, "When was Python 3.14.0 released?"), **context
+        )
         await inspected.wait()
 
     async def serve(server):
@@ -450,7 +460,13 @@ async def test_application_starts_workers_and_delivers_a_reply(
     catalogue, reply = [
         method for method in incoming if isinstance(method, SendRichMessage)
     ]
-    instructions = model.responses.parse.await_args.kwargs["instructions"]
+    model_request = model.responses.parse.await_args.kwargs
+    instructions = model_request["instructions"]
+    assert {"type": "web_search"} in model_request["tools"]
+    assert any(
+        tool["type"] == "function" and tool["name"] == "get_agents"
+        for tool in model_request["tools"]
+    )
     assert "Agent is working" in acknowledgement.text
     assert catalogue.chat_id == 100
     html = catalogue.rich_message.html
@@ -459,7 +475,7 @@ async def test_application_starts_workers_and_delivers_a_reply(
         assert f"<li>{name}</li>" in html
         assert f"<name>{name}</name>" in instructions
     assert reply.chat_id == 100
-    assert reply.rich_message.markdown == "Hello from the agent"
+    assert reply.rich_message.markdown == cited_reply
 
 
 async def test_application_stops_telegram_polling_when_inspector_exits(

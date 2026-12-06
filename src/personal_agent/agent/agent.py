@@ -12,6 +12,7 @@ from openai.types.responses import (
     ParsedResponse,
     ResponseFunctionToolCall,
     ResponseInputItemParam,
+    ToolParam,
 )
 from pydantic import BaseModel
 
@@ -56,6 +57,7 @@ class Agent[DepsT, OutputT: BaseModel]:
     deps: DepsT
     output_type: type[OutputT]
     max_recursion: int = 1000
+    web_search: bool = False
 
     async def execute(
         self, conversation_id: UUID, history: list[Message]
@@ -71,12 +73,18 @@ class Agent[DepsT, OutputT: BaseModel]:
 
         await self.skills_registry.reload()
 
+        request_tools: list[ToolParam] = [
+            _function_tool_param(tool.spec) for tool in self.tools
+        ]
+        if self.web_search:
+            request_tools.append({"type": "web_search"})
+
         for _ in range(self.max_recursion):
             response = await self.client.responses.parse(
                 model=self.model,
                 instructions=self._create_instructions(),
                 input=inputs,
-                tools=[_function_tool_param(tool.spec) for tool in self.tools],
+                tools=request_tools,
                 text_format=self.output_type,
                 store=False,
             )
